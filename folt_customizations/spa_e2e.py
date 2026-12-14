@@ -33,6 +33,7 @@ from frappe.model.workflow import get_workflow
 from frappe.utils import add_days, nowdate
 
 from folt_customizations.e2e_cleanup import discard
+from folt_customizations.procurement_e2e_support import approved_requisition
 from folt_customizations import spa, step_forms
 from folt_customizations.activity_planning_e2e import planning_documents
 from folt_customizations.workflow import roles_the_owner_can_move
@@ -377,9 +378,11 @@ def _run():
 	check("the custodian passes every gate (and is told no file came)", bool(why) and "No file" in why, why or "")
 
 	print("\n--- 14  pickers ---")
-	answer = as_user(HEAD_OF_FINANCE, lambda: spa.options("Activity Requisition", "donor"))
+	# Every staff login reads FoLT Donor (Employee holds read, so a requester can pick the donor),
+	# so the unreadable list here is one a requester never needs: the order's waiver.
+	answer = as_user(REQUESTER, lambda: spa.options("Purchase Order", "folt_waiver_request"))
 	check(
-		"a role that cannot list Donors gets a reason, not a 403",
+		"a role that cannot list waivers gets a reason, not a 403",
 		answer["allowed"] is False and bool(answer["reason"]) and not frappe.local.message_log,
 		str(answer)[:120],
 	)
@@ -391,7 +394,7 @@ def _run():
 	print("\n--- 15  the committee's own rows ---")
 	_committee_rows()
 
-	print("\n--- 16  a request for quotation, from nothing to sent ---")
+	print("\n--- 16  a request for quotation, from a draft to sent ---")
 	_request_for_quotation()
 
 	print("\n--- 17  the fixes bundled with this ---")
@@ -465,6 +468,17 @@ def _request_for_quotation():
 	as_user(PURCHASER, lambda: spa.save("Request for Quotation", rfq.name, {"items": {"update": [{"name": line.name, "qty": 5}]}}))
 	check("the buyer edits a line of the draft", frappe.db.get_value("Request for Quotation Item", line.name, "qty") == 5)
 
+	why = refused(lambda: spa.act("Request for Quotation", rfq.name, "Send to suppliers"))
+	check("an RFQ whose lines come from no approved requisition is not sent", bool(why) and "requisition" in why, why or "")
+
+	# The SOP's step 1 (sourcing.before_submit_rfq): a line is sourced from an approved purchase
+	# requisition. This step form has no requisition column, so link the line the way ERPNext's
+	# own RFQ-from-requisition mapper writes it.
+	requisition = approved_requisition(rfq.company, item, qty=5, title="E2E SPA requisition")
+	frappe.db.set_value(
+		"Request for Quotation Item", line.name,
+		{"material_request": requisition.name, "material_request_item": requisition.items[0].name},
+	)
 	sent = spa.act("Request for Quotation", rfq.name, "Send to suppliers")  # as Administrator: holds submit
 	check("somebody holding submit sends it", frappe.db.get_value("Request for Quotation", rfq.name, "docstatus") == 1)
 	check("once sent it is not editable here", not sent["form"]["editable"] and not sent["actions"])

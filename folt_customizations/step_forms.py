@@ -233,11 +233,13 @@ STEP_FORMS: dict[tuple[str, str], Step] = {
 		},
 	),
 	# --- Committee evaluation -----------------------------------------------------------------
-	# The buyer names the committee. The RFQ is fixed once the hand-off has set it: changing it
-	# rebuilds every score row blank.
+	# The committee is not named here: committee.py draws it at random on entry to Committee
+	# Reviewing (procurement SOP step 3) and members.member is read-only, so the table is shown,
+	# not edited. The RFQ is fixed once the hand-off has set it: changing it rebuilds every score
+	# row blank.
 	("Procurement Committee Evaluation", "Draft"): step(
 		fields=("quorum", "activity_requisition"),
-		tables={"members": table(columns=("member",), add=True, remove=True, required=("member",))},
+		tables={"members": table(show=("member",))},
 	),
 	# Each member scores their own rows and signs their own review; the recommendation is the
 	# committee's. The grid itself is rebuilt by sync_quotation_scores on every save, which is why

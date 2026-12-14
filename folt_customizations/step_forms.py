@@ -295,9 +295,14 @@ STEP_FORMS: dict[tuple[str, str], Step] = {
 # "Draft" (docstatus 0), and who may edit it is its DocPerm alone. The lines take what the buyer
 # decides; the server fills the unit fields from the Item (spa._complete), as the Desk's
 # get_item_details does in the browser, so no UOM picker is needed.
+# An RFQ is sent only when every line comes from an approved purchase requisition (sourcing,
+# procurement SOP step 1). Requisition is a VIRTUAL field: picking one replaces the lines with the
+# requisition's, each linked back to its requisition line, as erpnext's own RFQ-from-requisition
+# mapper writes them (spa._fill_from_requisition).
 _RFQ = step(
 	fields=("title", "transaction_date", "schedule_date", "message_for_supplier"),
 	required=("title", "schedule_date"),
+	virtual=("requisition",),
 	tables={
 		"suppliers": table(
 			columns=("supplier", "send_email"),
@@ -344,6 +349,13 @@ VIRTUAL_FIELDS = {
 		fieldtype="Date",
 		reqd=1,
 		description="Sets the delivery date on every line; the order's own date follows the earliest line.",
+	),
+	"requisition": frappe._dict(
+		label="Requisition",
+		fieldtype="Link",
+		options="Material Request",
+		reqd=0,
+		description="An approved purchase requisition. Picking one replaces the lines below with its lines, linked to it: an RFQ is sent only from an approved requisition.",
 	),
 }
 

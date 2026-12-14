@@ -43,9 +43,25 @@ def before_submit_rfq(doc, method=None):
 	_require_qualified_suppliers(doc)
 
 
-def _require_approved_requisition(doc):
+def approved_requisition_filters() -> dict:
+	"""What "an approved purchase requisition" means, as list filters.
+
+	One definition for both ends of it: the check below, which refuses to send an RFQ, and the
+	/folt RFQ form's Requisition picker (spa), which offers only what that check will accept.
+	"""
 	from frappe.model.workflow import get_workflow_name
 
+	filters = {"docstatus": 1, "material_request_type": "Purchase", "status": ("not in", ("Stopped", "Cancelled"))}
+	if get_workflow_name("Material Request"):
+		filters["workflow_state"] = "Approved"
+	return filters
+
+
+def is_approved_requisition(name) -> bool:
+	return bool(name and frappe.db.exists("Material Request", {"name": name, **approved_requisition_filters()}))
+
+
+def _require_approved_requisition(doc):
 	unlinked = [str(row.idx) for row in doc.get("items") or [] if not row.get("material_request")]
 	if unlinked:
 		frappe.throw(
@@ -54,19 +70,9 @@ def _require_approved_requisition(doc):
 			),
 			title=_("No approved requisition"),
 		)
-	workflow = get_workflow_name("Material Request")
 	for name in sorted({row.material_request for row in doc.items}):
-		mr = frappe.db.get_value(
-			"Material Request", name, ["docstatus", "status", "material_request_type", "workflow_state"], as_dict=True
-		)
-		approved = (
-			mr
-			and mr.docstatus == 1
-			and mr.material_request_type == "Purchase"
-			and mr.status not in ("Stopped", "Cancelled")
-			and (not workflow or mr.workflow_state == "Approved")
-		)
-		if not approved:
+		if not is_approved_requisition(name):
+			mr = frappe.db.get_value("Material Request", name, ["status", "workflow_state"], as_dict=True)
 			frappe.throw(
 				_("{0} is not an approved purchase requisition (it is {1}). Quotations are requested only once the Head of Programs and the Head of Finance have approved it.").format(
 					frappe.bold(name), (mr and (mr.workflow_state or mr.status)) or _("missing")

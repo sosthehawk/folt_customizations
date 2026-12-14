@@ -42,7 +42,7 @@ from frappe.model.workflow import (
 from frappe.sessions import get_csrf_token
 from frappe.utils import cint, flt, getdate
 
-from folt_customizations import activity_chain, approval_signatures, masterdata, procurement_chain, step_forms, workflow_shape
+from folt_customizations import activity_chain, approval_signatures, masterdata, procurement_chain, sourcing, step_forms, workflow_shape
 from folt_customizations.activity_title import ref_field as activity_ref_field
 from folt_customizations.portal_common import complete_item_rows, distinct_moves
 from folt_customizations.request_title import chain_title_field, first_title, title_fields
@@ -893,7 +893,7 @@ def options(doctype: str, fieldname: str, query: str = "", context: str | dict |
 		parent_field = meta.get_field(table)
 		field = frappe.get_meta(parent_field.options).get_field(column)
 	else:
-		field = meta.get_field(fieldname)
+		field = meta.get_field(fieldname) or step_forms.VIRTUAL_FIELDS.get(fieldname)
 	if not field or field.fieldtype != "Link":
 		return {"allowed": False, "reason": _("Not a link field."), "options": []}
 	target = field.options
@@ -929,6 +929,25 @@ def _custom_source(doctype, fieldname, target, query, context, limit):
 
 		filters = {"activity": context["activity"]} if context.get("activity") else {}
 		return _tuples(get_verified_registers(target, txt, "name", 0, limit, filters))
+	if doctype == "Request for Quotation" and fieldname == "requisition":
+		# Only what sourcing.before_submit_rfq will send from, read through get_list so the
+		# buyer's own permissions (and any User Permission on company) still apply.
+		rows = frappe.get_list(
+			target,
+			filters=sourcing.approved_requisition_filters(),
+			or_filters=[["name", "like", f"%{txt}%"], ["title", "like", f"%{txt}%"]] if txt else None,
+			fields=["name", "title", "schedule_date", "folt_department"],
+			order_by="modified desc",
+			limit_page_length=limit,
+		)
+		return [
+			{
+				"value": r.name,
+				"label": r.title or r.name,
+				"hint": " · ".join(str(x) for x in (r.name, r.folt_department, r.schedule_date and frappe.format(r.schedule_date, {"fieldtype": "Date"})) if x),
+			}
+			for r in rows
+		]
 	if doctype == "Request for Quotation" and fieldname == "supplier":
 		# The pre-qualified register: disabled suppliers and those whose folt_qualified_until has
 		# passed are left out, so a lapsed supplier is not invited to a competition it could not
@@ -1089,7 +1108,7 @@ def _offered(doctype: str, fieldname: str, column: str | None) -> bool:
 			spec = entry.tables.get(fieldname)
 			if spec and column in spec.columns:
 				return True
-		elif fieldname in entry.fields:
+		elif fieldname in entry.fields or fieldname in entry.virtual:
 			return True
 	return False
 
@@ -1101,7 +1120,8 @@ def _apply_patch(doc, entry, patch: dict, state: str | None = None):
 	"""Apply `patch` to `doc` against the step's allowlist. Refuses by name; never deletes quietly."""
 	where = state or _step_label(doc)
 	meta = doc.meta
-	for key, value in (patch or {}).items():
+	# A requisition replaces the lines, so it goes first: rows the same patch adds are kept.
+	for key, value in sorted((patch or {}).items(), key=lambda kv: kv[0] != "requisition"):
 		if key in entry.tables:
 			_apply_rows(doc, key, entry.tables[key], value, where)
 			continue
@@ -1194,6 +1214,10 @@ def _set_cell(doc, row, child, spec, column, value, table_label, where):
 
 
 def _apply_virtual(doc, name: str, value):
+	if name == "requisition":
+		if value:
+			_fill_from_requisition(doc, value)
+		return
 	if name == "required_by":
 		if not value:
 			frappe.throw(_("Required By cannot be empty."))
@@ -1203,6 +1227,49 @@ def _apply_virtual(doc, name: str, value):
 		for row in doc.get("items") or []:
 			row.schedule_date = date
 		doc.schedule_date = date
+
+
+def _fill_from_requisition(doc, requisition: str):
+	"""The RFQ's lines become the approved requisition's, each linked to its requisition line.
+
+	The row mapping is erpnext's make_request_for_quotation's (name -> material_request_item,
+	parent -> material_request, project -> project_name), applied to the rows only: that mapper
+	given an existing RFQ would also copy the requisition's header over the buyer's title and dates.
+	"""
+	frappe.has_permission("Material Request", "read", doc=requisition, throw=True)
+	if not sourcing.is_approved_requisition(requisition):
+		state = frappe.db.get_value("Material Request", requisition, "workflow_state") or _("missing")
+		frappe.throw(
+			_("{0} is not an approved purchase requisition (it is {1}). An RFQ is raised from a requisition the Head of Programs and the Head of Finance have approved.").format(
+				frappe.bold(requisition), state
+			),
+			title=_("Requisition not approved"),
+		)
+	mr = frappe.get_doc("Material Request", requisition)
+	if doc.get("company") and mr.company != doc.company:
+		frappe.throw(_("{0} belongs to {1}, not {2}.").format(frappe.bold(requisition), mr.company, doc.company))
+	doc.company = doc.get("company") or mr.company
+	doc.set("items", [])
+	for row in mr.items:
+		doc.append(
+			"items",
+			{
+				"item_code": row.item_code,
+				"item_name": row.item_name,
+				"description": row.description,
+				"qty": row.qty,
+				"uom": row.uom,
+				"stock_uom": row.stock_uom,
+				"conversion_factor": row.conversion_factor,
+				"schedule_date": row.schedule_date,
+				"warehouse": row.warehouse,
+				"project_name": row.project,
+				"material_request": mr.name,
+				"material_request_item": row.name,
+			},
+		)
+	if not doc.get("schedule_date"):
+		doc.schedule_date = mr.schedule_date
 
 
 def _guard_field(doc, field, fieldname: str, where: str):
@@ -1361,6 +1428,13 @@ def _virtual_spec(doc, name: str) -> dict:
 	if name == "required_by":
 		dates = sorted(str(row.schedule_date) for row in doc.get("items") or [] if row.schedule_date)
 		spec["value"] = dates[0] if dates else _plain(doc.get("schedule_date"))
+	if name == "requisition":
+		# Shown when every line comes from one requisition; lines from several (raised in the
+		# Desk) or from none show it empty.
+		linked = {row.get("material_request") for row in doc.get("items") or []}
+		single = next(iter(linked)) if len(linked) == 1 else None
+		spec["value"] = single
+		spec["display"] = (single and frappe.db.get_value("Material Request", single, "title")) or single
 	return spec
 
 

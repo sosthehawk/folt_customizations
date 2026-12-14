@@ -471,14 +471,39 @@ def _request_for_quotation():
 	why = refused(lambda: spa.act("Request for Quotation", rfq.name, "Send to suppliers"))
 	check("an RFQ whose lines come from no approved requisition is not sent", bool(why) and "requisition" in why, why or "")
 
-	# The SOP's step 1 (sourcing.before_submit_rfq): a line is sourced from an approved purchase
-	# requisition. This step form has no requisition column, so link the line the way ERPNext's
-	# own RFQ-from-requisition mapper writes it.
-	requisition = approved_requisition(rfq.company, item, qty=5, title="E2E SPA requisition")
-	frappe.db.set_value(
-		"Request for Quotation Item", line.name,
-		{"material_request": requisition.name, "material_request_item": requisition.items[0].name},
+	# The SOP's step 1 (sourcing.before_submit_rfq): the lines come from an approved purchase
+	# requisition, picked in the form's Requisition field (a virtual field, spa._fill_from_requisition).
+	requisition = approved_requisition(rfq.company, item, qty=4, title="E2E SPA requisition")
+	pending = frappe.get_doc(
+		{
+			"doctype": "Material Request",
+			"material_request_type": "Purchase",
+			"company": rfq.company,
+			"title": "E2E SPA requisition awaiting approval",
+			"transaction_date": nowdate(),
+			"schedule_date": add_days(nowdate(), 14),
+			"items": [{"item_code": item, "qty": 1, "schedule_date": add_days(nowdate(), 14)}],
+		}
+	).insert(ignore_permissions=True)
+	offered = as_user(PURCHASER, lambda: spa.options("Request for Quotation", "requisition", "E2E SPA requisition"))
+	values = {o["value"] for o in offered["options"]}
+	check("the Requisition picker offers an approved requisition", offered["allowed"] and requisition.name in values, str(offered)[:160])
+	check("...and not one still awaiting approval", pending.name not in values)
+	why = refused(lambda: as_user(PURCHASER, lambda: spa.save("Request for Quotation", rfq.name, {"requisition": pending.name})))
+	check("picking an unapproved requisition is refused", bool(why) and "not an approved" in why, why or "")
+
+	saved = as_user(PURCHASER, lambda: spa.save("Request for Quotation", rfq.name, {"requisition": requisition.name}))
+	rows = frappe.get_all(
+		"Request for Quotation Item", filters={"parent": rfq.name}, fields=["item_code", "qty", "uom", "material_request", "material_request_item"]
 	)
+	check(
+		"picking it makes the lines the requisition's, each linked to its requisition line",
+		len(rows) == 1 and rows[0].material_request == requisition.name and rows[0].material_request_item == requisition.items[0].name
+		and rows[0].qty == 4 and bool(rows[0].uom),
+		str(rows),
+	)
+	shown = next((v for v in saved["form"]["virtual"] if v["fieldname"] == "requisition"), {})
+	check("the form shows which requisition the RFQ comes from", shown.get("value") == requisition.name, str(shown))
 	sent = spa.act("Request for Quotation", rfq.name, "Send to suppliers")  # as Administrator: holds submit
 	check("somebody holding submit sends it", frappe.db.get_value("Request for Quotation", rfq.name, "docstatus") == 1)
 	check("once sent it is not editable here", not sent["form"]["editable"] and not sent["actions"])

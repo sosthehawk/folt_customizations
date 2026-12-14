@@ -14,6 +14,7 @@ Idempotent: tears down its own documents first. Run with
 import frappe
 from frappe.utils import add_days, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import finance_portal as fp
 
 COMPANY = "FRIENDS of LAKE TURKANA"
@@ -56,11 +57,7 @@ def as_user(user, fn):
 def teardown():
 	frappe.set_user("Administrator")
 	for name in frappe.get_all("Journal Entry", filters={"user_remark": MARK}, pluck="name", order_by="creation desc"):
-		doc = frappe.get_doc("Journal Entry", name)
-		if doc.docstatus == 1:
-			doc.flags.ignore_permissions = True
-			doc.cancel()
-		frappe.delete_doc("Journal Entry", name, force=True, ignore_permissions=True)
+		discard("Journal Entry", name)
 	frappe.db.commit()
 
 
@@ -116,10 +113,12 @@ def run():
 	print("\n--- a voucher from the app: preview, save, approve ---")
 	draft = voucher()
 	draft["accounts"][1]["credit_in_account_currency"] = 2000
+	# Counted, not "none exist": earlier runs' vouchers stay, cancelled (e2e_cleanup).
+	vouchers_before = frappe.db.count("Journal Entry", {"user_remark": MARK})
 	preview = as_user(PREPARER, lambda: fp.preview("Journal Entry", draft))
 	check("the preview is ERPNext's totals, unbalanced as typed", preview["total_debit"] == 2500 and preview["total_credit"] == 2000 and preview["difference"] == 500,
 	      f"{preview['total_debit']} / {preview['total_credit']} / {preview['difference']}")
-	check("the preview wrote nothing", not frappe.db.exists("Journal Entry", {"user_remark": MARK}))
+	check("the preview wrote nothing", frappe.db.count("Journal Entry", {"user_remark": MARK}) == vouchers_before)
 	# ERPNext keeps an unbalanced draft (it refuses only at posting), so the app does too.
 	unbalanced = as_user(PREPARER, lambda: fp.save("Journal Entry", draft))["name"]
 	as_user(PREPARER, lambda: fp.act("Journal Entry", unbalanced, "transition", "Submit for approval"))

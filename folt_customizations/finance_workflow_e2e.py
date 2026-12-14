@@ -16,6 +16,7 @@ import frappe
 from frappe.model.workflow import apply_workflow, get_transitions
 from frappe.utils import add_days, getdate, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations.float_lifecycle import (
 	RETIREMENT_DAYS,
 	flag_overdue_floats,
@@ -82,18 +83,12 @@ def teardown():
 	for name in frappe.get_all(
 		"Expense Claim", filters={"remark": ["like", "E2E %"], "docstatus": ["<", 2]}, pluck="name"
 	):
-		doc = frappe.get_doc("Expense Claim", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		doc.delete(force=True)
+		discard("Expense Claim", name)
 
 	for name in frappe.get_all(
 		"Employee Advance", filters={"purpose": PURPOSE, "docstatus": ["<", 2]}, pluck="name"
 	):
-		doc = frappe.get_doc("Employee Advance", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		doc.delete(force=True)
+		discard("Employee Advance", name)
 
 	if frappe.db.exists("Project", PROJECT):
 		frappe.delete_doc("Project", PROJECT, force=True, ignore_permissions=True)

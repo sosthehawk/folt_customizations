@@ -18,6 +18,7 @@ import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.utils import add_days, flt, getdate, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import activity_chain
 from folt_customizations.activity_planning_e2e import planning_documents
 from folt_customizations.float_lifecycle import RETIREMENT_DAYS, sync_float_state
@@ -104,10 +105,7 @@ def teardown():
 		("Activity Requisition", {"activity_program": ACTIVITY}),
 	):
 		for name in frappe.get_all(doctype, filters={**filters, "docstatus": ["<", 2]}, pluck="name"):
-			doc = frappe.get_doc(doctype, name)
-			if doc.docstatus == 1:
-				doc.cancel()
-			doc.delete(force=True)
+			discard(doctype, name)
 
 	for name in frappe.get_all(
 		"FoLT Participant", filters={"participant_name": ["like", "E2E Chain %"]}, pluck="name"
@@ -598,10 +596,7 @@ def run():
 	for name in frappe.get_all(
 		"Activity Requisition", filters={"activity_program": ["like", f"{ACTIVITY}%"], "docstatus": ["<", 2]}, pluck="name"
 	):
-		doc = frappe.get_doc("Activity Requisition", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		doc.delete(force=True)
+		discard("Activity Requisition", name)
 	frappe.db.commit()
 
 	print(f"\n{'=' * 60}\nRESULT: {len(PASS)} passed, {len(FAIL)} failed")

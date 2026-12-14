@@ -23,6 +23,7 @@ import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.utils import nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations.activity_planning_e2e import planning_documents
 
 from folt_customizations.workflow_access import (
@@ -81,17 +82,11 @@ def as_user(user, fn):
 
 def teardown():
 	for name in frappe.get_all("Activity Requisition", filters={"activity_program": PROGRAM}, pluck="name"):
-		doc = frappe.get_doc("Activity Requisition", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Activity Requisition", name, force=True, ignore_permissions=True)
+		discard("Activity Requisition", name)
 
 	activities = frappe.get_all("Project", filters={"project_name": ACTIVITY}, pluck="name")
 	for name in frappe.get_all("Activity Participant List", filters={"activity": ("in", activities or [""])}, pluck="name"):
-		doc = frappe.get_doc("Activity Participant List", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Activity Participant List", name, force=True, ignore_permissions=True)
+		discard("Activity Participant List", name)
 
 	for name in activities:
 		frappe.delete_doc("Project", name, force=True, ignore_permissions=True)

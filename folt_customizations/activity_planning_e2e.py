@@ -30,6 +30,7 @@ import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.utils import add_days, flt, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import activity_chain
 from folt_customizations.document_guide import get_guide
 from folt_customizations.folt_customizations.page.folt_tasks.folt_tasks import my_tasks
@@ -177,20 +178,11 @@ def teardown():
 		frappe.get_all("Material Request", filters={"title": ["like", f"{MARK}%"]}, pluck="name")
 	)
 	for name in purchases:
-		doc = frappe.get_doc("Material Request", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Material Request", name, force=True, ignore_permissions=True)
+		discard("Material Request", name)
 	for name in linked("Employee Advance"):
-		doc = frappe.get_doc("Employee Advance", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Employee Advance", name, force=True, ignore_permissions=True)
+		discard("Employee Advance", name)
 	for name in requisitions:
-		doc = frappe.get_doc("Activity Requisition", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Activity Requisition", name, force=True, ignore_permissions=True)
+		discard("Activity Requisition", name)
 	for name in frappe.get_all("Project", filters={"project_name": ["like", f"{MARK}%"]}, pluck="name"):
 		frappe.delete_doc("Project", name, force=True, ignore_permissions=True)
 	frappe.db.commit()

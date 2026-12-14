@@ -30,6 +30,7 @@ from frappe.apps import get_default_path
 from frappe.model.workflow import apply_workflow
 from frappe.utils import add_days, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import activity_chain, document_guide
 from folt_customizations.activity_planning_e2e import planning_documents
 from folt_customizations.document_guide import DOCUMENTS, get_guide
@@ -154,10 +155,7 @@ def teardown():
 		("Activity Requisition", {"activity_program": ACTIVITY}),
 	):
 		for name in frappe.get_all(doctype, filters={**filters, "docstatus": ["<", 2]}, pluck="name"):
-			doc = frappe.get_doc(doctype, name)
-			if doc.docstatus == 1:
-				doc.cancel()
-			doc.delete(force=True)
+			discard(doctype, name)
 
 	for name in frappe.get_all(
 		"FoLT Participant", filters={"participant_name": ["like", "E2E Guide %"]}, pluck="name"

@@ -19,6 +19,7 @@ Uses the test logins from seed_test_users.py and leaves nothing behind. Run with
 import frappe
 from frappe.utils import add_days, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import procurement_portal as pp
 from folt_customizations.procurement_e2e_support import JUSTIFICATION, approved_requisition, rfq_lines
 
@@ -55,11 +56,7 @@ def _names(doctype, q, user=BUYER):
 
 
 def _drop(doctype, name):
-	doc = frappe.get_doc(doctype, name)
-	if doc.docstatus == 1:
-		doc.flags.ignore_permissions = True
-		doc.cancel()
-	frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+	discard(doctype, name)
 
 
 def teardown():

@@ -16,6 +16,7 @@ import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.utils import add_days, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations.procurement import COMMITTEE_REVIEW_STATE
 from folt_customizations.procurement_e2e_support import approved_requisition, ensure_program_member, rfq_lines
 
@@ -58,17 +59,13 @@ def teardown():
 	for name in frappe.get_all("Procurement Committee Evaluation", pluck="name"):
 		doc = frappe.get_doc("Procurement Committee Evaluation", name)
 		if doc.requested_by == BUYER or doc.owner == BUYER:
-			if doc.docstatus == 1:
-				doc.cancel()
-			doc.delete(force=True)
+			discard(doc.doctype, doc.name)
 
 	for doctype in ("Supplier Quotation", "Request for Quotation", "Material Request"):
 		for name in frappe.get_all(doctype, filters={"docstatus": ["<", 2]}, pluck="name"):
 			doc = frappe.get_doc(doctype, name)
 			if any(row.item_code == ITEM for row in doc.items):
-				if doc.docstatus == 1:
-					doc.cancel()
-				doc.delete(force=True)
+				discard(doc.doctype, doc.name)
 
 	for supplier in SUPPLIERS:
 		if frappe.db.exists("Supplier", supplier):

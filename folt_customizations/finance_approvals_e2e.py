@@ -19,6 +19,7 @@ from contextlib import contextmanager
 import frappe
 from frappe.model.workflow import apply_workflow
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations.finance_approvals import submit_cancel_or_update_docs
 from folt_customizations.workflow_access import REJECTION_REASON_FIELD, hold_rejection_reason
 
@@ -76,11 +77,7 @@ def method(cmd, **form):
 
 def teardown():
 	for name in frappe.get_all("Journal Entry", filters={"user_remark": MARK}, pluck="name", order_by="creation desc"):
-		doc = frappe.get_doc("Journal Entry", name)
-		if doc.docstatus == 1:
-			doc.flags.ignore_permissions = True
-			doc.cancel()
-		frappe.delete_doc("Journal Entry", name, force=True, ignore_permissions=True)
+		discard("Journal Entry", name)
 	frappe.db.commit()
 
 

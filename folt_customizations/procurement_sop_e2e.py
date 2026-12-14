@@ -24,6 +24,7 @@ run removes them first. Needs the test logins from seed_test_users.py. Run with
 import frappe
 from frappe.utils import add_days, add_to_date, flt, now_datetime, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import committee
 from folt_customizations import procurement_portal as pp
 from folt_customizations.procurement_e2e_support import attach_supplier_invoice
@@ -95,11 +96,7 @@ def _clean(made, drop=("name", "__islocal", "__unsaved", "docstatus", "owner", "
 
 
 def _drop(doctype, name):
-	doc = frappe.get_doc(doctype, name)
-	if doc.docstatus == 1:
-		doc.flags.ignore_permissions = True
-		doc.cancel()
-	frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+	discard(doctype, name)
 
 
 def teardown():

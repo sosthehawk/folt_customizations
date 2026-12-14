@@ -22,6 +22,7 @@ import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.utils import add_days, flt, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import document_guide, procurement_chain
 from folt_customizations.procurement import AUTHORISED, EVALUATION_DOCTYPE, WAIVER_DOCTYPE
 from folt_customizations.procurement_e2e_support import approved_requisition, ensure_program_member, rfq_lines
@@ -69,9 +70,7 @@ def teardown():
 			doc = frappe.get_doc(doctype, name)
 			if not _is_ours(doc):
 				continue
-			if doc.docstatus == 1:
-				doc.cancel()
-			doc.delete(force=True)
+			discard(doc.doctype, doc.name)
 
 	for supplier in SUPPLIERS:
 		if frappe.db.exists("Supplier", supplier):

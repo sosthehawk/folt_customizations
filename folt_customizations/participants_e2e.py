@@ -9,6 +9,8 @@ Idempotent: tears down its own fixtures first. Run with:
 import frappe
 from frappe.utils import nowdate
 
+from folt_customizations.e2e_cleanup import discard
+
 PROJECT_A = "E2E Gender Budgeting Public Participation"
 PROJECT_B = "E2E Unrelated Activity"
 PASS, FAIL = [], []
@@ -39,9 +41,7 @@ def teardown():
 		for name in frappe.get_all(doctype, pluck="name"):
 			doc = frappe.get_doc(doctype, name)
 			if doc.get("activity") in (PROJECT_A, PROJECT_B):
-				if doc.docstatus == 1:
-					doc.cancel()
-				doc.delete(force=True)
+				discard(doc.doctype, doc.name)
 
 	for name in frappe.get_all("FoLT Participant", filters={"participant_name": ["like", "E2E %"]}, pluck="name"):
 		frappe.delete_doc("FoLT Participant", name, force=True, ignore_permissions=True)
@@ -49,7 +49,7 @@ def teardown():
 	for name in frappe.get_all(
 		"Employee Advance", filters={"purpose": ["like", "E2E %"], "docstatus": ["<", 2]}, pluck="name"
 	):
-		frappe.delete_doc("Employee Advance", name, force=True, ignore_permissions=True)
+		discard("Employee Advance", name)
 
 	for project in (PROJECT_A, PROJECT_B):
 		if frappe.db.exists("Project", project):

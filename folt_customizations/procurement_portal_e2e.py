@@ -17,6 +17,7 @@ Idempotent: tears down its own documents first. Run with
 import frappe
 from frappe.utils import add_days, flt, getdate, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import procurement_portal as pp
 
 COMPANY = "FRIENDS of LAKE TURKANA"
@@ -69,11 +70,7 @@ def as_user(user, fn):
 
 
 def _drop(doctype, name):
-	doc = frappe.get_doc(doctype, name)
-	if doc.docstatus == 1:
-		doc.flags.ignore_permissions = True
-		doc.cancel()
-	frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+	discard(doctype, name)
 
 
 def _drop_payments():
@@ -110,11 +107,7 @@ def teardown():
 			frappe.delete_doc("Supplier", b, force=True, ignore_permissions=True)
 	walked = frappe.get_all("Material Request", filters={"folt_justification": ["like", "E2E procurement walk%"]}, pluck="name")  # e2e/procurement.mjs
 	for name in frappe.get_all("Material Request", filters={"title": ["like", f"{MARK}%"]}, pluck="name", order_by="creation desc") + walked:
-		doc = frappe.get_doc("Material Request", name)
-		if doc.docstatus == 1:
-			doc.flags.ignore_permissions = True
-			doc.cancel()
-		frappe.delete_doc("Material Request", name, force=True, ignore_permissions=True)
+		discard("Material Request", name)
 	for ba in frappe.get_all("Bank Account", filters={"party_type": "Supplier", "party": SUPPLIER}, pluck="name"):
 		frappe.delete_doc("Bank Account", ba, force=True, ignore_permissions=True)
 	for dt in ("Contact", "Address"):

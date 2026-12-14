@@ -32,6 +32,7 @@ import frappe
 from frappe.model.workflow import get_workflow
 from frappe.utils import add_days, nowdate
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import spa, step_forms
 from folt_customizations.activity_planning_e2e import planning_documents
 from folt_customizations.workflow import roles_the_owner_can_move
@@ -98,9 +99,7 @@ def teardown():
 		for name in frappe.get_all(doctype, filters={**filters, "docstatus": ["<", 2]}, pluck="name"):
 			doc = frappe.get_doc(doctype, name)
 			doc.flags.ignore_permissions = True
-			if doc.docstatus == 1:
-				doc.cancel()
-			frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+			discard(doc.doctype, doc.name)
 	for name in frappe.get_all("FoLT Participant", filters={"participant_name": ["like", "E2E SPA %"]}, pluck="name"):
 		frappe.delete_doc("FoLT Participant", name, force=True, ignore_permissions=True)
 	for project in (ACTIVITY, REJECTED_ACTIVITY):

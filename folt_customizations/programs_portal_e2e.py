@@ -13,6 +13,7 @@ Idempotent: tears down its own records first. Run with
 
 import frappe
 
+from folt_customizations.e2e_cleanup import discard
 from folt_customizations import masterdata
 from folt_customizations import programs_portal as pp
 
@@ -63,7 +64,7 @@ def teardown():
 		for name in frappe.get_all("Data Import", filters={"reference_doctype": "FoLT Program Category", "owner": ["in", [ADMIN, BOTH]]}, pluck="name"):
 			frappe.delete_doc("Data Import", name, force=True, ignore_permissions=True)
 		for name in frappe.get_all("Activity Requisition", filters={"activity_program": ["like", f"{MARK}%"]}, pluck="name"):
-			frappe.delete_doc("Activity Requisition", name, force=True, ignore_permissions=True)
+			discard("Activity Requisition", name)
 		# Generated periods are named by their year, not by MARK: found by their test donor.
 		for name in frappe.get_all("FoLT Reporting Period", filters={"donor": ["like", f"{MARK}%"]}, pluck="name"):
 			frappe.delete_doc("FoLT Reporting Period", name, force=True, ignore_permissions=True)

@@ -28,7 +28,7 @@ is counts and sums over the buying documents for one company and period.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, date_diff, flt, getdate, nowdate
+from frappe.utils import add_days, cint, cstr, date_diff, flt, getdate, nowdate
 
 from folt_customizations import portal_common as _common
 from folt_customizations.portal_common import parse_json as _json
@@ -507,6 +507,68 @@ def _item_hint(row) -> str:
 	if text and text.lower() not in (row.item_name or "").lower():
 		parts.append(text if len(text) <= 90 else text[:89].rstrip() + "…")
 	return " · ".join(parts)
+
+
+def _item_option(name, existing):
+	row = frappe.db.get_value("Item", name, ["name", "item_name", "item_group", "stock_uom", "description"], as_dict=True)
+	return {"value": row.name, "label": row.item_name or row.name, "description": _item_hint(row), "existing": existing}
+
+
+def _leaf(doctype, value, fallback_key, fallback, where):
+	"""value if it is a usable record, else the site's default (Stock Settings), else `fallback`."""
+	value = (value or "").strip() or frappe.db.get_default(fallback_key) or fallback
+	if not frappe.db.exists(doctype, {"name": value, **where}):
+		frappe.throw(_("{0} {1} cannot be used for a new item.").format(_(doctype), value))
+	return value
+
+
+@frappe.whitelist(methods=["POST"])
+def add_item(item_name, item_code=None, item_group=None, stock_uom=None, description=None):
+	"""Add an item or service to the catalogue from a requisition line, without leaving the form.
+
+	Anyone who may raise a requisition may do this (the user's choice, 2026-12-16): ERPNext keeps
+	Item create for the catalogue keepers, so the insert is made here, after the checks, and only
+	as a buyable, non-stock item -- the same defaults Settings gives one. Procurement still keeps
+	it afterwards: they can rename, regroup or disable it under Settings > Items and services.
+
+	An item that is already there is not added twice: the same code, or the same name in any case,
+	answers with that item (existing: true) so the line simply picks it."""
+	_only_procurement("Material Request")
+	if not (_may("Material Request", "create") or _may("Item", "create")):
+		frappe.throw(_("Adding an item is for people who raise requisitions."), frappe.PermissionError)
+	name = " ".join(cstr(item_name).split())
+	code = " ".join(cstr(item_code).split()) or name
+	if not name:
+		frappe.throw(_("Give the item or service a name."))
+	if len(name) > 140 or len(code) > 140:
+		frappe.throw(_("Keep the name and the code under 140 characters."))
+
+	same = frappe.db.get_value("Item", code, ["name", "disabled", "is_purchase_item", "has_variants"], as_dict=True)
+	if not same:
+		hits = frappe.db.sql("select name from `tabItem` where lower(item_name) = lower(%s) and disabled = 0 and is_purchase_item = 1 and has_variants = 0 limit 1", name)
+		if hits:
+			return _item_option(hits[0][0], True)
+	elif same.disabled or not same.is_purchase_item or same.has_variants:
+		frappe.throw(_("{0} is already in the catalogue but cannot be bought. Ask Procurement to enable it, or use another code.").format(same.name))
+	else:
+		return _item_option(same.name, True)
+
+	group = _leaf("Item Group", item_group, "item_group", "Services", {"is_group": 0})
+	uom = _leaf("UOM", stock_uom, "stock_uom", "Nos", {"enabled": 1})
+	doc = frappe.get_doc({
+		"doctype": "Item",
+		"item_code": code,
+		"item_name": name,
+		"item_group": group,
+		"stock_uom": uom,
+		"description": cstr(description).strip() or name,
+		"is_stock_item": 0,
+		"is_purchase_item": 1,
+		"is_sales_item": 0,
+	})
+	doc.insert(ignore_permissions=True)
+	doc.add_comment("Info", _("Added from a purchase requisition by {0}.").format(frappe.session.user))
+	return _item_option(doc.name, False)
 
 
 @frappe.whitelist(methods=["POST"])

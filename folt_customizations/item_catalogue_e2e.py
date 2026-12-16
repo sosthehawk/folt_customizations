@@ -3,6 +3,9 @@
   * A requester adding a line to a purchase requisition finds items and services by name, code,
     group or description, and sees each by its name -- the code beside it, its group and unit in the
     hint -- never a disabled item, a sales-only one or a variant template. They may pick its unit.
+  * A requester who cannot find an item adds it from the requisition line itself (add_item): it is
+    buyable and non-stock, lands in a leaf group and a unit, is found on the next search, and is
+    never added twice (the same code or name answers with the item already there).
   * The catalogue is kept under Procurement > Settings > Items and services: the Purchase Manager
     adds an item or service, an item group and a unit there; a Purchase User reads them; a
     requester reaches none of the three as a list.
@@ -58,6 +61,7 @@ def teardown():
 	frappe.set_user("Administrator")
 	for name in frappe.get_all("Item", filters={"item_code": ["like", f"{MARK}%"]}, pluck="name"):
 		frappe.delete_doc("Item", name, force=True, ignore_permissions=True)
+	frappe.db.delete("Comment", {"reference_doctype": "Item", "reference_name": ["like", f"{MARK}%"]})
 	if frappe.db.exists("UOM", UNIT):
 		frappe.delete_doc("UOM", UNIT, force=True, ignore_permissions=True)
 	if frappe.db.exists("Item Group", GROUP):
@@ -84,6 +88,7 @@ def run():
 		frappe.throw(f"Run seed_test_users.py first: missing {', '.join(missing)}")
 	try:
 		picking()
+		adding()
 		keeping()
 	finally:
 		frappe.set_user("Administrator")
@@ -127,6 +132,47 @@ def picking():
 	except frappe.PermissionError as e:
 		check("a requester may pick a line's unit", False, e)
 	check("a requester does not open the catalogue as a list", refused(REQUESTER, lambda: pp.records("Item")))
+
+
+def adding():
+	print("\nAdding a missing item from the requisition line")
+	name = f"{MARK} Megaphone hire"
+
+	def add(**kw):
+		return as_user(REQUESTER, lambda: pp.add_item(**kw))
+
+	got = add(item_name=f"  {name}  ", description="Battery megaphone for the community meeting")
+	check("a requester adds an item from the line", got.get("value") == name and got.get("existing") is False, got)
+	row = frappe.db.get_value("Item", name, ["item_name", "item_group", "stock_uom", "is_purchase_item", "is_stock_item", "is_sales_item", "disabled"], as_dict=True) or {}
+	check("…named as typed (trimmed), code from the name", row.get("item_name") == name, row)
+	check("…buyable, not stock, not sold", row.get("is_purchase_item") == 1 and row.get("is_stock_item") == 0 and row.get("is_sales_item") == 0, row)
+	check("…in the site's default group and unit", row.get("item_group") == (frappe.db.get_default("item_group") or "Services") and row.get("stock_uom") == (frappe.db.get_default("stock_uom") or "Nos"), row)
+	check("…with a note of who added it", frappe.db.exists("Comment", {"reference_doctype": "Item", "reference_name": name, "content": ["like", f"%{REQUESTER}%"]}))
+	check("…and the answer is a picker option", got.get("label") == name and "per " in (got.get("description") or ""), got)
+	check("it is offered on the next search", name in [o["value"] for o in as_user(REQUESTER, lambda: pp.link_search("Item", "Megaphone"))])
+	again = add(item_name=name.upper())
+	check("the same name (any case) is not added twice", again.get("value") == name and again.get("existing") is True, again)
+	coded = add(item_name="Something else", item_code=name)
+	check("the same code answers with the item already there", coded.get("value") == name and coded.get("existing") is True, coded)
+	check("…and nothing new was made", not frappe.db.exists("Item", {"item_name": "Something else"}))
+	code = f"{MARK} MEG-02"
+	got = add(item_name=f"{MARK} Megaphone with siren", item_code=code, item_group="Products", stock_uom="Nos")
+	check("a code, group and unit can be given", got.get("value") == code and frappe.db.get_value("Item", code, "item_group") == "Products", got)
+	check("a group that holds groups is refused", _throws(lambda: add(item_name=f"{MARK} Grouped", item_group="All Item Groups")))
+	check("an unknown unit is refused", _throws(lambda: add(item_name=f"{MARK} Odd unit", stock_uom=f"{MARK} no such unit")))
+	check("an empty name is refused", _throws(lambda: add(item_name="   ")))
+	_item(f"{MARK} Old radio", disabled=1)
+	check("a disabled item's code is not reused quietly", _throws(lambda: add(item_name="Radio", item_code=f"{MARK} Old radio")))
+	check("someone outside Procurement cannot add one", refused("Guest", lambda: pp.add_item(item_name=f"{MARK} Guest item")))
+	frappe.db.commit()
+
+
+def _throws(fn):
+	try:
+		fn()
+	except frappe.ValidationError:
+		return True
+	return False
 
 
 def keeping():

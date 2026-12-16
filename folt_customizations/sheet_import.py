@@ -828,6 +828,23 @@ def _read_page(page, warnings: list[str], index: int) -> tuple[list[dict], dict,
 
 	mapping = map_columns(header_cells)
 
+	# A header cell the whole-page pass could not read gets a second look on its own. Short words
+	# on a shaded band are what psm 6 drops first: a photo of FoLT's own sheet (grey headings, as
+	# Frappe prints every th) came back with "Location" and "Category" but no "Name" or "Mobile".
+	# Read alone as one line, the same cell reads cleanly. Only cells that named nothing are
+	# re-read, and only while a column that matters is missing, so a sheet whose header read
+	# first time costs nothing more.
+	if "participant_name" not in mapping or "mobile_number" not in mapping:
+		named = set(mapping.values())
+		second = [
+			cell if c in named else (_repair(page, (verticals[c], horizontals[header_at], verticals[c + 1], horizontals[header_at + 1]), digits=False) or cell)
+			for c, cell in enumerate(header_cells)
+		]
+		remapped = map_columns(second)
+		# Adopted only if it adds columns without moving any the first pass already placed.
+		if len(remapped) > len(mapping) and all(remapped.get(k) == v for k, v in mapping.items()):
+			header_cells, mapping = second, remapped
+
 	# What the header failed to name, the rows themselves can say. Sampled from the first few
 	# data bands rather than all of them, because this only has to identify a column.
 	if "participant_name" not in mapping or "mobile_number" not in mapping:

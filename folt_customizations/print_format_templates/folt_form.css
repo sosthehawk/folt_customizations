@@ -251,9 +251,16 @@ table.folt-signoff .when {
   height: 34px;
 }
 
-/* The two columns the attendee fills. Ruled a touch harder than the rest of the grid so the
-   boundary is unmistakable on a photocopy, which is what most of these sheets become. */
-.folt-sheet table.folt-lines td.tick,
-.folt-sheet table.folt-lines td.sign {
-  border-left: 0.7px solid #555;
+/*
+  The grid is ruled in solid black, heavier than the read-only forms' grey. The signed sheet comes
+  back as a scan or a phone photo, and sheet_import finds the table by its rules: a pixel counts
+  as ink below 170 of 255. The forms' 0.7px #555 rule renders as a thin grey anti-aliased line
+  that a photo of the sheet does not count as ink, so the reader found only the title underline
+  and the signature lines, and skipped the page as having no table (measured 2026-12-16). It also
+  makes the boxes unmistakable on a photocopy, which is what most of these sheets become. The
+  header's light shading stays: the reader takes it for paper, which is what it should be.
+*/
+.folt-sheet table.folt-lines th,
+.folt-sheet table.folt-lines td {
+  border: 1.4px solid #000;
 }

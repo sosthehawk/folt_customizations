@@ -16,6 +16,8 @@ What this proves:
   - the ERP-undo guards (role profile, Employee without a link, approver still assigned)
   - every write leaves one "FoLT Settings: ..." Activity Log row naming the actor, and no secret
   - delete only without history; reset link sent through Frappe, never returned
+  - set password: policy-checked (weak refused as an answer), never yourself, never a privileged
+    user for a delegated admin, never returned or logged, and the new password signs in
 
 THIS SUITE DELIBERATELY DOES NOT SET frappe.flags.in_test (message_log must be the live one).
 Everything is made inside the run's transaction and rolled back. Mail is muted. Run with:
@@ -164,6 +166,7 @@ def _run(since):
 	check("...nor disable a System Manager", refused(as_user(USER_ADMIN, ap.set_enabled, sm2, 0), "privileged_user"))
 	check("...nor edit one", refused(as_user(USER_ADMIN, ap.update_user, sm2, {"first_name": "X"}), "privileged_user"))
 	check("...nor reset one's password", refused(as_user(USER_ADMIN, ap.send_password_reset, sm2), "privileged_user"))
+	check("...nor set one's password", refused(as_user(USER_ADMIN, ap.set_password, sm2, "Tq7!vRw2#pLm9xZe"), "privileged_user"))
 	check("...nor change their own roles", refused(as_user(USER_ADMIN, ap.change_roles, USER_ADMIN, ["Purchase User"], []), "self_roles"))
 	check("...nor set a user type", refused(as_user(USER_ADMIN, ap.update_user, email, {"user_type": "Website User"}), "privileged_field"))
 	check("...nor touch Administrator", refused(as_user(USER_ADMIN, ap.set_enabled, "Administrator", 0), "protected_user"))
@@ -191,6 +194,28 @@ def _run(since):
 	r = as_user(USER_ADMIN, ap.send_password_reset, email)
 	check("reset sent, link never returned", r.get("sent") and "update-password" not in json.dumps(r), r)
 	check("reset key stored", frappe.db.get_value("User", email, "reset_password_key"))
+
+	print("\n— password set by an administrator")
+	from frappe.utils.password import check_password
+
+	strong = "Tq7!vRw2#pLm9xZe"
+	# Policy on for these checks, whatever the site has, without writing System Settings:
+	# frappe.get_system_settings reads frappe.local.system_settings first.
+	real_settings = getattr(frappe.local, "system_settings", None)
+	policy_on = frappe.get_doc("System Settings")
+	policy_on.enable_password_policy, policy_on.minimum_password_score = 1, max(2, frappe.utils.cint(policy_on.minimum_password_score))
+	frappe.local.system_settings = policy_on
+	check("weak password refused", refused(as_user(USER_ADMIN, ap.set_password, email, "password"), "weak_password"))
+	check("empty password refused", refused(as_user(USER_ADMIN, ap.set_password, email, "  "), "weak_password"))
+	check("nobody sets their own here", refused(as_user(USER_ADMIN, ap.set_password, USER_ADMIN, strong), "self_password"))
+	check("set-password refusals left no messages", quiet())
+	frappe.local.system_settings = real_settings
+	r = as_user(USER_ADMIN, ap.set_password, email, strong, 1)
+	check("password set, never returned", r.get("set") and r.get("sessions_ended") and strong not in json.dumps(r), r)
+	check("the new password signs in", thrown(lambda: check_password(email, strong)) is None)
+	check("last password reset stamped", str(frappe.db.get_value("User", email, "last_password_reset_date")) == frappe.utils.today())
+	rows = audit_rows(email, since)
+	check("set audited, password not in the log", any(a.subject.endswith("password set by an administrator") for a in rows) and not any(strong in (a.content or "") for a in rows))
 
 	print("\n— the last System Manager")
 	others = frappe.db.sql(

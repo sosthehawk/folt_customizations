@@ -1,13 +1,14 @@
 """The app's Settings module, server half (folt-workflow-ui /system; BFF package `system`).
 
 Administration in the app is Frappe's own: a user is Frappe's User saved with Frappe's validation,
-a password reset is Frappe's reset mail, a role is a Has Role row. What this module adds is the
+a password reset is Frappe's reset mail (or, when an administrator sets one, Frappe's own
+change_password save), a role is a Has Role row. What this module adds is the
 edge every administrative WRITE goes through, so that the rules hold whoever is asking and from
 wherever they ask:
 
 *Who.* System Manager may do everything here. Two FoLT roles take a part of it each (separation of
 duties): FoLT User Administrator manages people -- create, edit, enable, roles, employee links,
-password resets -- and FoLT Security Administrator (security settings; later phases). The
+password resets and set passwords -- and FoLT Security Administrator (security settings; later phases). The
 delegated roles hold READ on User, Role and the profiles (permissions.ADMIN_PERMISSIONS) and no
 Desk write at all, so the Desk cannot be used to step around the rules below; their writes are
 made here, with ignore_permissions, only after the rules pass.
@@ -538,6 +539,57 @@ def send_password_reset(user):
 	doc._reset_password(send_email=True)
 	_record("password reset link sent", "User", doc.name)
 	return {"user": doc.name, "sent": True}
+
+
+def _password_feedback(feedback):
+	"""Frappe's strength feedback as one sentence a person can act on."""
+	feedback = feedback or {}
+	parts = [cstr(feedback.get("warning")).strip()]
+	parts += [cstr(s).strip() for s in (feedback.get("suggestions") or [])]
+	text = " ".join(p for p in parts if p)
+	return text or _("Choose a longer password that is harder to guess.")
+
+
+@frappe.whitelist(methods=["POST"])
+def set_password(user, new_password, logout_sessions=1):
+	"""Set a user's password directly (for someone without e-mail, or locked out with no time to
+	wait for a link). The same save as Frappe's own change_password: the User's new_password, so
+	Frappe hashes it into __Auth and -- with logout_sessions -- ends every session the user has.
+	The password is checked against the site's password policy first and is never stored, returned
+	or written to the Activity Log. Nobody sets their own here: that needs the current password,
+	which only the user's own account page asks for."""
+	from frappe.auth import MAX_PASSWORD_SIZE
+	from frappe.core.doctype.user.user import test_password_strength
+	from frappe.utils import today
+
+	_only(USER_ADMIN)
+	doc, refused = _target(user)
+	if refused:
+		return refused
+	if _same(doc.name, frappe.session.user):
+		return _refuse("self_password", _("Change your own password from your account, where your current password is asked for."))
+	refused = _ceiling(doc)
+	if refused:
+		return refused
+	new_password = cstr(new_password)
+	if not new_password.strip():
+		return _refuse("weak_password", _("Enter a password."))
+	if len(new_password) > MAX_PASSWORD_SIZE:
+		return _refuse("weak_password", _("The password is too long."))
+	if cint(frappe.get_system_settings("enable_password_policy")):
+		user_data = (doc.first_name, doc.middle_name, doc.last_name, doc.email, doc.birth_date)
+		result = test_password_strength(new_password, user_data=user_data) or {}
+		feedback = result.get("feedback") or {}
+		if not feedback.get("password_policy_validation_passed", False):
+			return _refuse("weak_password", _password_feedback(feedback))
+	logout = 1 if cint(logout_sessions) else 0
+	doc.new_password = new_password
+	doc.logout_all_sessions = logout
+	doc.flags.ignore_password_policy = True  # checked above, with a refusal instead of a throw
+	doc.save(ignore_permissions=True)
+	frappe.db.set_value("User", doc.name, "last_password_reset_date", today(), update_modified=False)
+	_record("password set by an administrator", "User", doc.name, {"sessions_ended": None}, {"sessions_ended": bool(logout)})
+	return {"user": doc.name, "set": True, "sessions_ended": bool(logout)}
 
 
 @frappe.whitelist(methods=["POST"])

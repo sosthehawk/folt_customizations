@@ -666,16 +666,20 @@ def act(
 
 # --- throwing a draft away ----------------------------------------------------------------------
 
-# The doctypes whose drafts the person who raised them may delete from here. A register is the
-# case that needs it: one is created for every session, often by mistake (the wrong activity, a
-# second copy), and the people who raise them -- the Employee role -- hold no delete permission
-# in the Desk, rightly, because that permission would not stop at the draft. So the rule lives
-# here instead, narrower than any DocPerm can express:
-#   - still at the workflow's FIRST state. "Pending Verification" is docstatus 0 too, but by then
-#     the register is somebody else's to act on, and deleting it would pull it out from under them;
+# The doctypes whose drafts the person who raised them may delete from here: the attendance
+# register (one per session, often made by mistake -- the wrong activity, a second copy) and the
+# activity requisition that starts the chain (an activity that will not happen after all). The
+# people who raise them -- the Employee role -- hold no delete permission in the Desk, rightly,
+# because that permission would not stop at the draft. So the rule lives here instead, narrower
+# than any DocPerm can express:
+#   - still at the workflow's FIRST state. "Pending Verification" and "Pending Head of Programs"
+#     are docstatus 0 too, but by then the document is somebody else's to act on, and deleting it
+#     would pull it out from under them. A requisition RETURNED for revision is back at Draft and
+#     its author's again, so it may be deleted; its history goes with it into the Deleted Document;
 #   - by whoever raised it, or by somebody who already holds delete permission on the doctype.
-# Add a doctype here only if a draft of it is never what something else hangs off.
-DELETABLE_DRAFTS = frozenset({"Activity Participant List"})
+# Anything that already points at the draft (a float, a register, a material request) makes
+# frappe.delete_doc refuse, so the chain cannot be left with a dangling link.
+DELETABLE_DRAFTS = frozenset({"Activity Participant List", "Activity Requisition"})
 
 
 def _first_state(doctype: str) -> str | None:

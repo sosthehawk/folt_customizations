@@ -258,6 +258,8 @@ def document(doctype: str, name: str) -> dict:
 		"summary": summary_for(doc),
 		"context": context_for(doc),
 		"desk_url": f"/desk/{frappe.scrub(doctype).replace('_', '-')}/{quote(doc.name)}",
+		# Whether `delete` would succeed for this reader, so the screen offers it only then.
+		"deletable": _why_not_deletable(doc) is None,
 		# Who signed each step so far, and the reader's own signature to prefill the pad with.
 		**approval_signatures.document_payload(doctype, doc.name),
 	}
@@ -660,6 +662,66 @@ def act(
 			approval_signatures.forget_held_signature(doctype, doc.name, signed)
 
 	return document(doctype, doc.name)
+
+
+# --- throwing a draft away ----------------------------------------------------------------------
+
+# The doctypes whose drafts the person who raised them may delete from here. A register is the
+# case that needs it: one is created for every session, often by mistake (the wrong activity, a
+# second copy), and the people who raise them -- the Employee role -- hold no delete permission
+# in the Desk, rightly, because that permission would not stop at the draft. So the rule lives
+# here instead, narrower than any DocPerm can express:
+#   - still at the workflow's FIRST state. "Pending Verification" is docstatus 0 too, but by then
+#     the register is somebody else's to act on, and deleting it would pull it out from under them;
+#   - by whoever raised it, or by somebody who already holds delete permission on the doctype.
+# Add a doctype here only if a draft of it is never what something else hangs off.
+DELETABLE_DRAFTS = frozenset({"Activity Participant List"})
+
+
+def _first_state(doctype: str) -> str | None:
+	if not get_workflow_name(doctype):
+		return None
+	states = get_workflow(doctype).states
+	return states[0].state if states else None
+
+
+def _why_not_deletable(doc) -> tuple[str, type] | None:
+	"""Why this reader may not delete this document, and the error to refuse with -- or None.
+
+	What the document is (its doctype, its state) is a ValidationError; who is asking is a
+	PermissionError, so the BFF answers 422 for the first and 403 for the second.
+	"""
+	if doc.doctype not in DELETABLE_DRAFTS:
+		return _("{0} cannot be deleted here.").format(_(doc.doctype)), frappe.ValidationError
+	if doc.docstatus != 0:
+		return _("{0} is no longer a draft, so it cannot be deleted.").format(doc.name), frappe.ValidationError
+	first = _first_state(doc.doctype)
+	if first and _state_of(doc) != first:
+		return _("{0} is at {1}: only a draft that has not been sent on can be deleted.").format(
+			doc.name, _(_state_of(doc))
+		), frappe.ValidationError
+	if frappe.session.user not in (doc.owner, ADMINISTRATOR) and not doc.has_permission("delete"):
+		return _("Only the person who raised {0} can delete it.").format(doc.name), frappe.PermissionError
+	return None
+
+
+@frappe.whitelist(methods=["POST"])
+def delete(doctype: str, name: str, modified: str | None = None) -> dict:
+	"""Delete a draft the reader raised (see DELETABLE_DRAFTS for exactly which).
+
+	frappe.delete_doc does the rest as it would in the Desk: the attachments (a register's signed
+	sheet) go with it, on_trash hooks run, a document linking to it refuses the delete, and a
+	Deleted Document copy is kept so an administrator can restore it. ignore_permissions is what
+	lets the author through without the Desk's delete permission; _why_not_deletable is the check
+	that replaces it, and it runs first.
+	"""
+	doc = _load(doctype, name, modified)
+	refusal = _why_not_deletable(doc)
+	if refusal:
+		message, exc = refusal
+		frappe.throw(message, exc, title=_("Cannot be deleted"))
+	frappe.delete_doc(doctype, doc.name, ignore_permissions=True)
+	return {"doctype": doctype, "name": doc.name, "deleted": True}
 
 
 def _submit(doc, action: str, patch: dict) -> dict:

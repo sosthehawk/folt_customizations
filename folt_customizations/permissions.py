@@ -361,8 +361,24 @@ OWNER_PERMISSIONS = {
 DEFAULT_ON_PTYPES = ("read", "export")
 
 
+# Drivers check goods delivered: they record the goods receipt against the order, as the
+# receiving officer (Stock User) does, without the rest of the stores role. These are the reads a
+# receipt's save needs (ERPNext re-derives the party account, the warehouse and each line's item
+# details), the order it is made from, and the receipt itself. Raising a requisition comes with
+# Employee, which a driver holds as staff (OWNER_PERMISSIONS, PROCUREMENT_PERMISSIONS).
+RECEIVING_PERMISSIONS = {
+	"Purchase Receipt": {"Driver": ("read", "write", "create", "submit", "print")},
+	"Purchase Order": {"Driver": ("read",)},
+	**{doctype: {"Driver": ("read",)} for doctype in (
+		"Supplier", "Item", "Item Group", "UOM", "Warehouse", "Company", "Fiscal Year", "Buying Settings", "Terms and Conditions",
+	)},
+	"Account": {"Driver": ("select",)},
+}
+
+
 def _maps():
 	return (
+		(RECEIVING_PERMISSIONS, 0),
 		(WORKFLOW_PERMISSIONS, 0),
 		(LINK_FIELD_PERMISSIONS, 0),
 		(MASTER_DATA_PERMISSIONS, 0),

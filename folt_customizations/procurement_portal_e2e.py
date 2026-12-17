@@ -39,6 +39,7 @@ BIDDERS = ("E2E Bidder Alpha", "E2E Bidder Beta")
 RFQ_SUBJECT = "E2E procurement RFQ"
 BIDDER_USER = "e2e.bidder.portal@example.com"
 OTHER_REQUESTER = "e2e.other.requester@example.com"  # made and removed here: an Employee with nothing else
+DRIVER = "e2e.driver@example.com"  # made and removed here: Employee + Driver
 
 PASS, FAIL = [], []
 
@@ -93,9 +94,9 @@ def teardown():
 	sqs = frappe.get_all("Supplier Quotation", filters={"supplier": ["in", BIDDERS]}, pluck="name")
 	for wv in frappe.get_all("Derogation Waiver Request", filters={"supplier_quotation": ["in", sqs or [""]]}, pluck="name"):
 		_drop("Derogation Waiver Request", wv)
-	for emp in frappe.get_all("Employee", filters={"user_id": OTHER_REQUESTER}, pluck="name"):
+	for emp in frappe.get_all("Employee", filters={"user_id": ["in", (OTHER_REQUESTER, DRIVER)]}, pluck="name"):
 		frappe.delete_doc("Employee", emp, force=True, ignore_permissions=True)
-	for user in (BIDDER_USER, OTHER_REQUESTER):
+	for user in (BIDDER_USER, OTHER_REQUESTER, DRIVER):
 		if frappe.db.exists("User", user):
 			frappe.delete_doc("User", user, force=True, ignore_permissions=True)
 	for sq in frappe.get_all("Supplier Quotation", filters={"supplier": ["in", BIDDERS]}, pluck="name"):
@@ -273,6 +274,11 @@ def _requisitions():
 	mr = frappe.get_doc("Material Request", name)
 	check("an employee raises a requisition, purpose Purchase", mr.material_request_type == "Purchase" and mr.owner == REQUESTER)
 	check("it starts in Draft", mr.workflow_state == "Draft", mr.workflow_state)
+	driver = _driver()
+	dctx = as_user(driver, pp.context)
+	check("a driver may raise requisitions and receive goods", dctx["roles"]["requester"] and dctx["roles"]["receiver"], dctx["roles"])
+	by_driver = as_user(driver, lambda: pp.save("Material Request", {**draft, "title": f"{MARK} driver", "folt_activity_requisition": None}))["name"]
+	check("a driver raises a requisition in their own name", frappe.db.get_value("Material Request", by_driver, ["owner", "material_request_type"]) == (driver, "Purchase"))
 	templated = as_user(REQUESTER, lambda: pp.save("Material Request", {**draft, "title": "{material_request_type}"}))["name"]
 	t = frappe.db.get_value("Material Request", templated, "title")
 	check("a templated title becomes what is being bought", "{" not in t and t, t)
@@ -349,6 +355,19 @@ def _requisitions():
 		expect_throw("nor fills a requisition from an activity they cannot read", lambda: as_user(other, lambda: pp.preview(
 			"Material Request", {"company": COMPANY, "material_request_type": "Purchase", "folt_activity_requisition": activity, "items": []})), frappe.PermissionError)
 	return name
+
+
+def _driver():
+	"""A driver: an employee who also holds Driver (removed by teardown)."""
+	frappe.set_user("Administrator")
+	if not frappe.db.exists("User", DRIVER):
+		frappe.get_doc({"doctype": "User", "email": DRIVER, "first_name": "E2E Driver", "user_type": "System User", "enabled": 1, "send_welcome_email": 0}).insert(ignore_permissions=True)
+		frappe.get_doc({
+			"doctype": "Employee", "first_name": "E2E", "last_name": "Driver", "gender": frappe.db.get_value("Gender", {}, "name"),
+			"date_of_birth": "1990-01-01", "date_of_joining": "2026-01-01", "company": COMPANY, "status": "Active", "user_id": DRIVER,
+		}).insert(ignore_permissions=True)
+		frappe.get_doc("User", DRIVER).add_roles("Employee", "Driver")
+	return DRIVER
 
 
 def _other_employee():
@@ -590,8 +609,8 @@ def _rejected_warehouse():
 	return name
 
 
-def _receipt(order, received, accepted, rejected=0, notes=None):
-	made = as_user(RECEIVER, lambda: pp.lookup("erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt", {"source_name": order}))
+def _receipt(order, received, accepted, rejected=0, notes=None, made_by=RECEIVER):
+	made = as_user(made_by, lambda: pp.lookup("erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt", {"source_name": order}))
 	doc = {k: v for k, v in made.items() if k not in ("name", "__islocal", "__unsaved", "docstatus", "owner", "creation", "modified")}
 	row = {k: v for k, v in made["items"][0].items() if k not in ("name", "parent", "parenttype", "parentfield", "docstatus", "idx")}
 	row.update({"received_qty": received, "qty": accepted, "rejected_qty": rejected})
@@ -608,9 +627,14 @@ def _receiving(order):
 		print("  SKIP  goods receipts -- no Stock User test login (seed_test_users.py)")
 		return
 	expect_throw("a requester cannot make a receipt", lambda: as_user(REQUESTER, lambda: pp.lookup("erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt", {"source_name": order})), frappe.PermissionError)
-	first = as_user(RECEIVER, lambda: pp.save("Purchase Receipt", _receipt(order, 1, 1)))["name"]
-	as_user(RECEIVER, lambda: pp.act("Purchase Receipt", first, "submit"))
-	check("the receiving officer records a partial delivery", frappe.db.get_value("Purchase Receipt", first, "docstatus") == 1)
+	driver = _driver()
+	first = as_user(driver, lambda: pp.save("Purchase Receipt", _receipt(order, 1, 1, made_by=driver)))["name"]
+	as_user(driver, lambda: pp.act("Purchase Receipt", first, "submit"))
+	check("a driver checks a delivery in: a partial receipt", frappe.db.get_value("Purchase Receipt", first, ["docstatus", "owner"]) == (1, driver))
+	caps = as_user(driver, pp.context)["capabilities"]
+	check("a driver receives, and neither orders nor reads invoices",
+	      caps["Purchase Receipt"]["create"] and not caps.get("Purchase Order", {}).get("create") and not caps["Purchase Invoice"]["read"],
+	      {k: v for k, v in caps.items() if k in ("Purchase Receipt", "Purchase Order", "Purchase Invoice")})
 	check("the order is half received", flt(frappe.db.get_value("Purchase Order", order, "per_received")) == 50, frappe.db.get_value("Purchase Order", order, "per_received"))
 	lines = as_user(RECEIVER, lambda: pp.flow("Purchase Receipt", first))["lines"]
 	check("the receipt's line reads against the order: ordered, earlier, outstanding",

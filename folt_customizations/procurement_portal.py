@@ -35,7 +35,7 @@ from folt_customizations.portal_common import parse_json as _json
 
 # The roles that work the buying cycle. Frappe's own permissions decide each document.
 STAFF = (
-	"Purchase User", "Purchase Manager", "Purchase Master Manager", "Stock User", "Stock Manager",
+	"Purchase User", "Purchase Manager", "Purchase Master Manager", "Stock User", "Stock Manager", "Driver",
 	"Procurement Committee", "Operations Support Officer", "Head of Programs", "Head of Finance", "Finance Manager",
 	"Finance Officer", "Executive Director", "Accounts User", "Accounts Manager", "Auditor", "System Manager",
 )
@@ -277,7 +277,7 @@ def context():
 			"buyer": bool(roles & {"Purchase User", "Purchase Manager", "System Manager"}),
 			"manager": bool(roles & {"Purchase Manager", "System Manager"}),
 			"supplier_manager": bool(roles & {"Purchase Master Manager", "Purchase Manager", "System Manager"}),
-			"receiver": bool(roles & {"Stock User", "Stock Manager", "System Manager"}),
+			"receiver": bool(roles & {"Stock User", "Stock Manager", "Driver", "System Manager"}),
 			"finance": bool(roles & {"Accounts User", "Accounts Manager", "Auditor", "System Manager"}),
 			"bank_keeper": _keeps_bank_details(),
 			"auditor": "Auditor" in roles,

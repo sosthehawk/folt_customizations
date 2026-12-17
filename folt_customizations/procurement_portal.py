@@ -40,6 +40,9 @@ STAFF = (
 	"Finance Officer", "Executive Director", "Accounts User", "Accounts Manager", "Auditor", "System Manager",
 )
 REQUESTERS = ("Employee",)
+# Staff who only check goods in: their app menu is the requisitions and the goods receipts
+# (roles.receiver_only), though Frappe lets them read the orders a receipt is made from.
+RECEIVERS = ("Driver",)
 # Bank details in full: the people who keep suppliers' payment details. Everybody else who may
 # read a bank account sees its last four characters.
 BANK_KEEPERS = ("Accounts Manager", "System Manager")
@@ -278,6 +281,7 @@ def context():
 			"manager": bool(roles & {"Purchase Manager", "System Manager"}),
 			"supplier_manager": bool(roles & {"Purchase Master Manager", "Purchase Manager", "System Manager"}),
 			"receiver": bool(roles & {"Stock User", "Stock Manager", "Driver", "System Manager"}),
+			"receiver_only": bool(roles & set(RECEIVERS)) and not roles & (set(STAFF) - set(RECEIVERS)),
 			"finance": bool(roles & {"Accounts User", "Accounts Manager", "Auditor", "System Manager"}),
 			"bank_keeper": _keeps_bank_details(),
 			"auditor": "Auditor" in roles,

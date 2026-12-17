@@ -277,6 +277,8 @@ def _requisitions():
 	driver = _driver()
 	dctx = as_user(driver, pp.context)
 	check("a driver may raise requisitions and receive goods", dctx["roles"]["requester"] and dctx["roles"]["receiver"], dctx["roles"])
+	check("a driver's app menu is receipts and requisitions only", dctx["roles"]["receiver_only"])
+	check("a buyer is not receiver-only", not as_user(BUYER, pp.context)["roles"]["receiver_only"])
 	by_driver = as_user(driver, lambda: pp.save("Material Request", {**draft, "title": f"{MARK} driver", "folt_activity_requisition": None}))["name"]
 	check("a driver raises a requisition in their own name", frappe.db.get_value("Material Request", by_driver, ["owner", "material_request_type"]) == (driver, "Purchase"))
 	templated = as_user(REQUESTER, lambda: pp.save("Material Request", {**draft, "title": "{material_request_type}"}))["name"]

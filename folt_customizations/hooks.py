@@ -559,6 +559,11 @@ FOLT_ROLES = [
     # Delegated administration (admin_portal.py): users below a ceiling, and security settings.
     "FoLT User Administrator",
     "FoLT Security Administrator",
+    # Administration staff. Job roles only: holders also get Employee for self-service
+    # (leave, attendance, payslips, claims); no FoLT process grants these anything yet.
+    "Driver",
+    "Guard",
+    "Support Ground Worker",
 ]
 
 # Workflows attached to the procurement / finance / payroll doctypes.

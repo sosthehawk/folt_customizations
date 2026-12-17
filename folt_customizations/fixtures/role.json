@@ -193,5 +193,44 @@
   "restrict_to_domain": null,
   "role_name": "FoLT Security Administrator",
   "two_factor_auth": 0
+ },
+ {
+  "desk_access": 1,
+  "disabled": 0,
+  "docstatus": 0,
+  "doctype": "Role",
+  "home_page": null,
+  "is_custom": 1,
+  "modified": "2026-12-17 10:00:00.000000",
+  "name": "Driver",
+  "restrict_to_domain": null,
+  "role_name": "Driver",
+  "two_factor_auth": 0
+ },
+ {
+  "desk_access": 1,
+  "disabled": 0,
+  "docstatus": 0,
+  "doctype": "Role",
+  "home_page": null,
+  "is_custom": 1,
+  "modified": "2026-12-17 10:00:00.000000",
+  "name": "Guard",
+  "restrict_to_domain": null,
+  "role_name": "Guard",
+  "two_factor_auth": 0
+ },
+ {
+  "desk_access": 1,
+  "disabled": 0,
+  "docstatus": 0,
+  "doctype": "Role",
+  "home_page": null,
+  "is_custom": 1,
+  "modified": "2026-12-17 10:00:00.000000",
+  "name": "Support Ground Worker",
+  "restrict_to_domain": null,
+  "role_name": "Support Ground Worker",
+  "two_factor_auth": 0
  }
 ]

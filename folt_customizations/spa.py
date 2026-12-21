@@ -290,8 +290,19 @@ def _files_and_print(doc) -> dict:
 		],
 		"may_attach": bool(frappe.has_permission(doc.doctype, "write", doc=doc)),
 		"print_formats": print_formats(doc.doctype),
-		"can_print": bool(frappe.has_permission(doc.doctype, "print", doc=doc)),
+		"can_print": bool(frappe.has_permission(doc.doctype, "print", doc=doc)) and _printable_status(doc),
 	}
+
+
+def _printable_status(doc) -> bool:
+	"""frappe's own status gate on printing (validate_print_permission): a cancelled document
+	prints only with Print Settings' allow_print_for_cancelled, a draft only with
+	allow_print_for_draft. Mirrored so the screen hides Print rather than offering a 403."""
+	if doc.docstatus == 2:
+		return bool(frappe.db.get_single_value("Print Settings", "allow_print_for_cancelled"))
+	if doc.docstatus == 0 and doc.meta.is_submittable:
+		return bool(frappe.db.get_single_value("Print Settings", "allow_print_for_draft"))
+	return True
 
 
 def _unguided(doc) -> dict:

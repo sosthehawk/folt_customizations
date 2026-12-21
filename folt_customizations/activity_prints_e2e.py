@@ -7,9 +7,13 @@
                block, and the document's number on the page
   private      the reimbursement list never prints a payee's ID number: the sheet goes round a
                room of participants to be signed
+  cancelled    a cancelled document prints, stamped CANCELLED (Print Settings'
+               allow_print_for_cancelled, set by apply_print_formats), and spa's can_print follows
+               that setting rather than offering a Print that frappe would refuse with a 403
 
-Renders HTML only (no PDF), so it needs no wkhtmltopdf and no reachable host_name. Creates and
-changes nothing, so there is no teardown. Run with:
+Renders HTML only (no PDF), so it needs no wkhtmltopdf and no reachable host_name. Creates
+nothing; the one change, turning allow_print_for_cancelled off for a moment, is put back in a
+finally. Run with:
 
     bench --site <site> execute folt_customizations.activity_prints_e2e.run
 """
@@ -68,8 +72,51 @@ def run():
 				f"{len(doc.participants)} planted" + (f", {len(leaked)} printed" if leaked else ""),
 			)
 
+	cancelled_prints()
+
 	print(f"\n{'=' * 60}\nRESULT: {len(ape.PASS)} passed, {len(ape.FAIL)} failed")
 	if ape.FAIL:
 		for label in ape.FAIL:
 			print(f"  FAILED: {label}")
 		raise SystemExit(1)
+
+
+def cancelled_prints():
+	from frappe.www.printview import validate_print_for_docstatus
+
+	from folt_customizations import spa
+
+	print("\n--- cancelled documents ---")
+	allowed = frappe.db.get_single_value("Print Settings", "allow_print_for_cancelled")
+	check("Print Settings allow a cancelled document to print", bool(allowed))
+
+	found = None
+	for doctype, (fmt, _markers) in PRINTS.items():
+		name = frappe.db.get_value(doctype, {"docstatus": 2}, "name", order_by="creation desc")
+		if name:
+			found = (doctype, name, fmt)
+			break
+	if not found:
+		print("  SKIP  no cancelled activity document on this site to print")
+		return
+	doctype, name, fmt = found
+	doc = frappe.get_doc(doctype, name)
+	try:
+		validate_print_for_docstatus(doc)
+		passed = True
+	except frappe.PermissionError:
+		passed = False
+	check(f"frappe lets cancelled {name} print", passed)
+	html = frappe.get_print(doctype, name, print_format=fmt)
+	check("and the print is stamped CANCELLED", 'document-status="cancelled"' in html)
+	check("spa offers Print on it", spa._printable_status(doc))
+
+	# Turned off by an administrator, the screen hides Print instead of offering a 403.
+	try:
+		frappe.db.set_single_value("Print Settings", "allow_print_for_cancelled", 0)
+		frappe.clear_document_cache("Print Settings", "Print Settings")
+		check("with the setting off, spa hides Print on a cancelled document", not spa._printable_status(doc))
+	finally:
+		frappe.db.set_single_value("Print Settings", "allow_print_for_cancelled", allowed)
+		frappe.clear_document_cache("Print Settings", "Print Settings")
+		frappe.db.commit()

@@ -231,6 +231,23 @@ def apply_print_formats():
         _apply(name, spec)
         if spec.get("set_as_default"):
             _set_default_print_format(spec["doc_type"], name)
+    _allow_printing_cancelled()
+
+
+def _allow_printing_cancelled():
+    """Let a cancelled document print, stamped CANCELLED.
+
+    frappe refuses by default ("Not allowed to print cancelled documents", a 403 through the
+    workflow UI's PDF links). FoLT cancels rather than deletes anything submitted
+    (e2e_cleanup.discard, and every amendment cancels its original), so a cancelled requisition,
+    float or voucher is still on file and auditors ask for its paper copy. Every FoLT format's
+    _page_frame.html stamps CANCELLED across the head, as frappe's standard wrapper does, so the
+    print cannot pass for a live one. Applied on every migrate, like the formats themselves.
+    """
+    if not frappe.db.get_single_value("Print Settings", "allow_print_for_cancelled"):
+        frappe.db.set_single_value("Print Settings", "allow_print_for_cancelled", 1)
+        # validate_print_for_docstatus reads frappe.get_cached_doc("Print Settings").
+        frappe.clear_document_cache("Print Settings", "Print Settings")
 
 
 def _apply(name, spec):

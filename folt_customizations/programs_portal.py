@@ -26,7 +26,7 @@ from frappe.model.workflow import apply_workflow, get_workflow, get_workflow_nam
 from frappe.utils import cint, getdate, nowdate
 
 from folt_customizations import masterdata
-from folt_customizations.portal_common import STD_FIELDS, _may_make, columns, filters, parse_json, version_summary
+from folt_customizations.portal_common import STD_FIELDS, _may_make, attachments, columns, filters, parse_json, print_formats, version_summary
 from folt_customizations.workflow_access import hold_rejection_reason, is_turn_down
 
 READERS = (
@@ -311,7 +311,7 @@ def record(doctype, name=None):
 
 	perms = docinfo.get("permissions") or {}
 	if doctype in READ_ONLY:
-		perms = {"read": perms.get("read")}
+		perms = {"read": perms.get("read"), "print": perms.get("print")}
 	elif workflow and perms.get("write"):
 		# Who may change a record at its state is the workflow's allow_edit
 		# (workflow_access.enforce_state_custodian refuses anybody else's save), so Edit is offered
@@ -327,7 +327,7 @@ def record(doctype, name=None):
 		"title": doc.get(meta.title_field) if meta.title_field else None,
 		"link_titles": link_titles([*_doc_link_pairs(doc), *((u["doctype"], n) for u in used for n in u["sample"])]),
 		"doc": doc.as_dict(convert_dates_to_str=True),
-		"permissions": {k: bool(perms.get(k)) for k in ("read", "write", "create", "delete")},
+		"permissions": {k: bool(perms.get(k)) for k in ("read", "write", "create", "delete", "print")},
 		"deletable": bool(perms.get("delete")) and doc.get("workflow_state") in (None, "", masterdata.DRAFT, masterdata.REJECTED),
 		"workflow": workflow,
 		"tree": _tree_context(doc) if meta.is_tree else None,
@@ -337,7 +337,9 @@ def record(doctype, name=None):
 			"comments": [{"comment_type": c.get("comment_type"), "content": c.get("content"), "owner": c.get("owner"), "creation": c.get("creation")} for c in docinfo.get("comments", [])],
 			"workflow_logs": [{"content": c.get("content"), "owner": c.get("owner"), "creation": c.get("creation")} for c in docinfo.get("workflow_logs", [])],
 		},
-		"attachments": [{"name": a.get("name"), "file_name": a.get("file_name"), "file_url": a.get("file_url"), "is_private": a.get("is_private")} for a in docinfo.get("attachments", [])],
+		"attachments": attachments(docinfo),
+		# Printed through the BFF's /programs/master-data/record/pdf (Frappe's download_pdf).
+		"print_formats": print_formats(doctype),
 	}
 
 

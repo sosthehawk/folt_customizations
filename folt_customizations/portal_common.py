@@ -186,10 +186,19 @@ def record_view(doctype, name=None, masker=None):
 			"communications": [{"subject": c.get("subject"), "recipients": c.get("recipients"), "sender": c.get("sender"), "creation": c.get("creation"), "communication_type": c.get("communication_type")} for c in docinfo.get("communications", [])],
 		},
 		"attachments": [{"name": a.get("name"), "file_name": a.get("file_name"), "file_url": a.get("file_url"), "is_private": a.get("is_private")} for a in docinfo.get("attachments", [])],
-		"print_formats": [frappe.get_meta(doctype).default_print_format or "Standard"] + frappe.get_all(
-			"Print Format", filters={"doc_type": doctype, "disabled": 0}, pluck="name", order_by="name"
-		),
+		"print_formats": print_formats(doctype),
 	}
+
+
+def print_formats(doctype):
+	"""The formats a document prints in, its default first (Standard when it has none of its own)."""
+	own = frappe.get_all("Print Format", filters={"doc_type": doctype, "disabled": 0}, pluck="name", order_by="name")
+	return list(dict.fromkeys([frappe.get_meta(doctype).default_print_format or "Standard", *own]))
+
+
+def attachments(docinfo):
+	"""A document's files as the screens list them (docinfo's, i.e. frappe.desk.form.load's)."""
+	return [{"name": a.get("name"), "file_name": a.get("file_name"), "file_url": a.get("file_url"), "is_private": a.get("is_private")} for a in docinfo.get("attachments", [])]
 
 
 def meta_view(doctype):

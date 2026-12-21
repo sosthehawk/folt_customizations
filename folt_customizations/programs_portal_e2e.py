@@ -283,6 +283,16 @@ def run():
 	check("approved: Active and active", cat.workflow_state == masterdata.ACTIVE and cat.is_active)
 	check("a preparer is not offered Edit on an Active record", not as_user(PREPARER, lambda: pp.record("FoLT Program Category", cat.name))["permissions"]["write"])
 	check("its steward is", as_user(ADMIN, lambda: pp.record("FoLT Program Category", cat.name))["permissions"]["write"])
+	printed = as_user(PREPARER, lambda: pp.record("FoLT Program Category", cat.name))
+	check("a programme officer may print a master record, in Standard", printed["permissions"]["print"] and printed["print_formats"] == ["Standard"], printed["print_formats"])
+	from frappe.utils.print_format import download_pdf
+
+	def pdf():
+		frappe.local.response = frappe._dict()
+		download_pdf("FoLT Program Category", cat.name, printed["print_formats"][0])
+		return frappe.local.response.filecontent
+
+	check("and Frappe renders it as a PDF for them", (as_user(PREPARER, pdf) or b"")[:5] == b"%PDF-")
 	history = as_user(PREPARER, lambda: pp.record("FoLT Program Category", cat.name))["timeline"]["versions"]
 	check("the history leaves out is_active and the tree's own fields", not any("is_active" in v["detail"] for v in history), [v["detail"] for v in history])
 	found = as_user(PREPARER, lambda: pp.link_search("FoLT Program Category", MARK))

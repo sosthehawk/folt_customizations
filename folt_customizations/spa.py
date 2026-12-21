@@ -44,7 +44,7 @@ from frappe.utils import cint, flt, getdate
 
 from folt_customizations import activity_chain, approval_signatures, masterdata, procurement_chain, sourcing, step_forms, workflow_shape
 from folt_customizations.activity_title import ref_field as activity_ref_field
-from folt_customizations.portal_common import complete_item_rows, distinct_moves
+from folt_customizations.portal_common import complete_item_rows, distinct_moves, print_formats
 from folt_customizations.request_title import chain_title_field, first_title, title_fields
 from folt_customizations.document_guide import _documents, get_guide, guide_map
 from folt_customizations.folt_customizations.page.folt_tasks.folt_tasks import _fields, _row
@@ -262,6 +262,35 @@ def document(doctype: str, name: str) -> dict:
 		"deletable": _why_not_deletable(doc) is None,
 		# Who signed each step so far, and the reader's own signature to prefill the pad with.
 		**approval_signatures.document_payload(doctype, doc.name),
+		**_files_and_print(doc),
+	}
+
+
+# A salary slip is printed only through hr_portal.payslip_pdf (its own format, its own guard) and
+# carries no papers of its own; every other document prints and takes files as in the Desk.
+_OWN_PRINT = {"Salary Slip"}
+
+
+def _files_and_print(doc) -> dict:
+	"""The files on a document and how it prints, as the Procurement and Finance screens show them.
+
+	`attachments` is every File on the document (the evidence fields' too, as the Desk sidebar
+	lists them). `may_attach` is Frappe's own gate for upload_file: write on the document.
+	`can_print` is the print right; Frappe's download_pdf also lets a reader print, so this
+	decides whether the screen offers it, not whether the PDF could be had.
+	"""
+	if doc.doctype in _OWN_PRINT:
+		return {"attachments": [], "may_attach": False, "print_formats": [], "can_print": False}
+	from frappe.desk.form.load import get_attachments
+
+	return {
+		"attachments": [
+			{"name": f.get("name"), "file_name": f.get("file_name"), "file_url": f.get("file_url"), "is_private": f.get("is_private")}
+			for f in get_attachments(doc.doctype, doc.name)
+		],
+		"may_attach": bool(frappe.has_permission(doc.doctype, "write", doc=doc)),
+		"print_formats": print_formats(doc.doctype),
+		"can_print": bool(frappe.has_permission(doc.doctype, "print", doc=doc)),
 	}
 
 
@@ -894,13 +923,19 @@ def _handoff_lines(target: str, result) -> list[str]:
 
 
 @frappe.whitelist(methods=["POST"])
-def attach(doctype: str, name: str, fieldname: str, modified: str | None = None) -> dict:
+def attach(doctype: str, name: str, fieldname: str | None = None, modified: str | None = None) -> dict:
 	"""Upload a file into one of this step's Attach fields, and set the field, in one transaction.
 
 	Every gate is asked BEFORE the file is stored. frappe's own upload_file checks only write
 	permission and does not set the field -- a lone upload would leave an orphaned File and an
 	empty field, and it would not ask whether this step, or this person, may touch the field.
+
+	With no fieldname the file goes on the document itself (its Files, as the Desk's sidebar
+	attaches): a supporting paper, not a step's evidence. That is frappe's own upload_file, which
+	asks for write on the document; it changes no field, so it is not tied to the version opened.
 	"""
+	if not fieldname:
+		return _attach_file(doctype, name)
 	doc = _load(doctype, name, modified)
 	entry = _editable_step(doc)
 	field = doc.meta.get_field(fieldname)
@@ -930,6 +965,22 @@ def attach(doctype: str, name: str, fieldname: str, modified: str | None = None)
 	stored.save()
 	doc.set(fieldname, stored.file_url)
 	doc.save()
+	return document(doctype, doc.name)
+
+
+def _attach_file(doctype: str, name: str) -> dict:
+	if doctype in _OWN_PRINT:
+		frappe.throw(_("Files are not attached to a {0} here.").format(_(doctype)), frappe.PermissionError)
+	doc = _load(doctype, name, None)
+	if not (frappe.request and (frappe.request.files or {}).get("file")):
+		frappe.throw(_("No file was sent."))
+	# Private: a supporting paper can carry names, phone numbers and amounts.
+	# Only the upload itself: not a library file, a URL, a folder or a method to call afterwards.
+	frappe.form_dict.update({"doctype": doctype, "docname": doc.name, "is_private": 1, "fieldname": None,
+	                         "file_url": None, "library_file_name": None, "folder": None, "method": None})
+	from frappe.handler import upload_file
+
+	upload_file()
 	return document(doctype, doc.name)
 
 

@@ -376,6 +376,7 @@ def _run():
 	check("only an Attach field the step lists takes a file", bool(why) and "not an attachment" in why, why or "")
 	why = refused(lambda: as_user(REQUESTER, lambda: spa.attach("Activity Participant List", register, "attendance_sheet")))
 	check("the custodian passes every gate (and is told no file came)", bool(why) and "No file" in why, why or "")
+	_files_and_print(register)
 
 	print("\n--- 14  pickers ---")
 	# Every staff login reads FoLT Donor (Employee holds read, so a requester can pick the donor),
@@ -418,6 +419,50 @@ def _run():
 	float_flow = get_workflow("Employee Advance")
 	submitted_states = {s.state for s in float_flow.states if int(s.doc_status or 0) == 1}
 	check("Overdue is a submitted state the Done bucket now reads", "Overdue" in submitted_states)
+
+
+def _uploading(content: bytes, filename: str, fn):
+	"""fn run inside a multipart request carrying one file part, as the BFF posts it."""
+	import io
+
+	from werkzeug.test import EnvironBuilder
+	from werkzeug.wrappers import Request
+
+	before = getattr(frappe.local, "request", None)
+	frappe.local.request = Request(EnvironBuilder(method="POST", data={"file": (io.BytesIO(content), filename)}).get_environ())
+	try:
+		return fn()
+	finally:
+		frappe.local.request = before
+
+
+def _files_and_print(register):
+	"""A document's own files and its print, beside the evidence its steps ask for."""
+	doc = as_user(REQUESTER, lambda: spa.document("Activity Participant List", register))
+	check("a register prints, in its own format first", doc["can_print"] and doc["print_formats"][:1] == ["FoLT Attendance Sheet"], str(doc["print_formats"]))
+	check("its author may attach a paper to it", doc["may_attach"] is True)
+	modified = doc["modified"]
+	after = as_user(REQUESTER, lambda: _uploading(b"venue quotation", "e2e-venue-quote.txt", lambda: spa.attach("Activity Participant List", register)))
+	frappe.db.commit()
+	added = [f for f in after["attachments"] if f["file_name"] == "e2e-venue-quote.txt"]
+	check("a file with no fieldname goes on the document, private", len(added) == 1 and added[0]["is_private"] == 1, str(after["attachments"])[:160])
+	stored = frappe.db.get_value("File", added[0]["name"], ["attached_to_doctype", "attached_to_name", "attached_to_field"], as_dict=True) if added else {}
+	check("attached to the register, in no field", stored and stored.attached_to_name == register and not stored.attached_to_field, str(stored))
+	check("and the register itself is not saved (no field changed)", after["modified"] == modified, f"{modified} -> {after['modified']}")
+	for user in USERS:
+		readable = as_user(user, lambda: frappe.has_permission("Activity Participant List", "read", register))
+		writable = as_user(user, lambda: frappe.has_permission("Activity Participant List", "write", register))
+		if readable and not writable:
+			why = refused(lambda: as_user(user, lambda: _uploading(b"x", "e2e-not-mine.txt", lambda: spa.attach("Activity Participant List", register))))
+			check(f"{user.split('.')[0]}, who reads but may not change it, cannot attach", bool(why), why or "")
+			break
+	else:
+		print("  (no test login reads this register without write: that refusal is Frappe's upload_file, not checked here)")
+	why = refused(lambda: as_user(REQUESTER, lambda: _uploading(b"x", "e2e-slip.txt", lambda: spa.attach("Salary Slip", "nope"))))
+	check("nothing is attached to a salary slip from here", bool(why) and "not attached" in why, why or "")
+	for f in added:
+		frappe.delete_doc("File", f["name"], ignore_permissions=True, force=True)
+	frappe.db.commit()
 
 
 def _request_for_quotation():

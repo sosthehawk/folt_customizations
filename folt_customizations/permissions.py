@@ -376,9 +376,30 @@ RECEIVING_PERMISSIONS = {
 }
 
 
+# The activity chain prints from the Programs screens as Procurement's documents do: whoever reads
+# a requisition, float, register or reimbursement list prints it, to file or to sign. Frappe's
+# download_pdf already lets any reader have the PDF; the print right is what puts Print on the
+# screen (spa.document's can_print), and an administrator can take it away per role in Settings.
+# Expense Claim needs nothing: ERPNext gives it to All.
+ACTIVITY_PRINT_PERMISSIONS = {
+	"Activity Requisition": {role: ("print",) for role in ("Employee", "Head of Programs", "Head of Finance", "Accounts Manager", "System Manager")},
+	"Activity Participant List": {
+		role: ("print",) for role in ("Employee", "Head of Programs", "Finance Assistant", "Finance Officer", "Head of Finance", "System Manager")
+	},
+	"Participant Reimbursement List": {
+		role: ("print",)
+		for role in ("Employee", "Head of Programs", "Finance Assistant", "Finance Officer", "Head of Finance", "Executive Director", "System Manager")
+	},
+	# HRMS gives the float's print to the Employee and the Expense Approver, not to Finance, who
+	# fund and retire it.
+	"Employee Advance": {role: ("print",) for role in ("Finance Assistant", "Finance Officer", "Head of Finance", "Executive Director")},
+}
+
+
 def _maps():
 	return (
 		(RECEIVING_PERMISSIONS, 0),
+		(ACTIVITY_PRINT_PERMISSIONS, 0),
 		(WORKFLOW_PERMISSIONS, 0),
 		(LINK_FIELD_PERMISSIONS, 0),
 		(MASTER_DATA_PERMISSIONS, 0),

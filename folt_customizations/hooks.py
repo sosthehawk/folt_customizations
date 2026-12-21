@@ -141,6 +141,8 @@ jinja = {
         "folt_customizations.approval_signatures.folt_signoff",
         # Emailed links open the FoLT app: the "FoLT Workflow Action" Email Template calls it.
         "folt_customizations.ui_links.folt_ui_link",
+        # ...and so do its action buttons: templates/emails/workflow_action.html calls this one.
+        "folt_customizations.ui_links.folt_ui_action_link",
     ],
 }
 

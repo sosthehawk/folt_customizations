@@ -20,9 +20,16 @@ sends it to the document's screen, or on to the Desk for a doctype it has no scr
 Used by the workflow-action email (Email Template "FoLT Workflow Action", which every FoLT
 workflow state names as its next_action_email_template), the committee email and the leave
 emails. Registered as a Jinja method so the Email Template can call it.
+
+THE EMAIL'S BUTTONS. Frappe's workflow email also carries one button per action (Approve,
+Reject, Submit...), each a signed GET to `apply_action` on the ERP host that moves the document
+there and then, unseen. templates/emails/workflow_action.html (this app's copy, which frappe's
+template loader prefers over frappe's own) sends each to `<app>/open/...?action=<action>`
+instead -- folt_ui_action_link -- where the document opens with that action's confirm dialog, so
+the step is taken signed in, signed (approval signatures) and with a reason where one is due.
 """
 
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import frappe
 from frappe.utils import get_url_to_form
@@ -48,3 +55,18 @@ def folt_ui_link(doctype: str, name: str) -> str:
 def folt_ui_page(path: str, doctype: str, name: str) -> str:
     """A fixed page of the app (e.g. /hr/leave), falling back to the document in the Desk."""
     return folt_ui_url(path) or get_url_to_form(doctype, name)
+
+
+def folt_ui_action_link(action_link: str) -> str:
+    """An approval email's button, re-pointed from frappe's signed apply_action URL to the app.
+
+    The doctype, name and action are read back off frappe's own link (apply_action and
+    confirm_action both carry them), so the email keeps frappe's choice of who gets which
+    buttons. Without folt_ui_url, or for a link that does not carry them, the button is left as
+    frappe made it.
+    """
+    query = parse_qs(urlsplit(action_link or "").query)
+    doctype, name, action = (query.get(key, [None])[0] for key in ("doctype", "docname", "action"))
+    if not (doctype and name and action and folt_ui_url()):
+        return action_link
+    return f"{folt_ui_link(doctype, name)}?action={quote(action)}"

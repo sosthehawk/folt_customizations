@@ -1,0 +1,14 @@
+{#- FoLT's copy of frappe's templates/emails/workflow_action.html (16.x), which frappe's template
+    loader prefers because folt_customizations is installed after frappe. The one change: each
+    action button opens the document in the FoLT app with that action's confirm dialog
+    (ui_links.folt_ui_action_link), rather than moving it unseen through apply_action on the ERP.
+    Re-check against frappe's own on a frappe upgrade. -#}
+<p>{{ message }}</p>
+<p>
+	{% for action in actions %}
+	<a class="btn {% if action.is_primary %} btn-primary {% endif %}" style="margin-right: 8px" href="{{ folt_ui_action_link(action.action_link) }}">{{_(action.action_name)}}</a>
+	{% endfor %}
+</p>
+<div class="more-info">
+	{{ _("The contents of this email are strictly confidential. Please do not forward this email to anyone.") }}
+</div>

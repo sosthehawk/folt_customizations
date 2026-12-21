@@ -1,0 +1,10 @@
+[
+ {
+  "doctype": "Email Template",
+  "name": "FoLT Workflow Action",
+  "subject": "Workflow Action on {{ doctype }}: {{ name }}",
+  "use_html": 1,
+  "response_html": "<a href=\"{{ folt_ui_link(doctype, name) }}\">{{ doctype }}: {{ name }}</a>",
+  "response": null
+ }
+]

@@ -9,6 +9,7 @@ from frappe.utils.user import get_users_with_role
 # so the accent is the shared one -- see branding.EMAIL_ACCENT.
 from folt_customizations.branding import EMAIL_ACCENT
 from folt_customizations.procurement import COMMITTEE_REVIEW_STATE, EVALUATION_DOCTYPE
+from folt_customizations.ui_links import folt_ui_link
 from folt_customizations.workflow import is_own_todo, roles_the_owner_can_move
 
 # FoLT runs nine approval workflows, and until now nobody was told when a document landed in
@@ -152,7 +153,8 @@ def notify_committee_members(doc):
         frappe.sendmail(
             recipients=sorted(recipients),
             subject=subject,
-            message=_committee_email_body(doc, link, quotations),
+            # The bell is read in the Desk, so its link stays there; the email opens the FoLT app.
+            message=_committee_email_body(doc, folt_ui_link(doc.doctype, doc.name), quotations),
             # `with_container` and `header` are what put the email in frappe's framed layout,
             # with the FoLT logo in the masthead (branding._apply_email_brand_logo) and a
             # coloured indicator beside the title. Without either, standard.html renders the
@@ -178,9 +180,8 @@ def _committee_email_body(doc, link, quotations):
     inline background rather than a styled `<a>`, because Outlook drops padding and background
     on an anchor and would render the call to action as bare underlined text.
 
-    The link is whatever `get_url_to_form` resolves to, which is the site's `host_name` -- set
-    that per site (`bench set-config host_name http://host:port`) or every link generated
-    outside a web request points at a hostname with no port on it.
+    The link opens the document in the FoLT app (`ui_links.folt_ui_link`, site config
+    `folt_ui_url`); a site without that setting falls back to the Desk, built from `host_name`.
     """
     rows = [(_("Request for Quotation"), doc.request_for_quotation or _("Not linked"))]
     if doc.activity_requisition:

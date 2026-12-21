@@ -139,6 +139,8 @@ jinja = {
     "methods": [
         "folt_customizations.approval_signatures.folt_approvals",
         "folt_customizations.approval_signatures.folt_signoff",
+        # Emailed links open the FoLT app: the "FoLT Workflow Action" Email Template calls it.
+        "folt_customizations.ui_links.folt_ui_link",
     ],
 }
 
@@ -641,6 +643,9 @@ fixtures = [
     {"doctype": "Salary Component", "filters": [["name", "in", FOLT_SALARY_COMPONENTS]]},
     {"doctype": "Workflow State", "filters": [["name", "in", FOLT_WORKFLOW_STATES]]},
     {"doctype": "Workflow Action Master", "filters": [["name", "in", FOLT_WORKFLOW_ACTIONS]]},
+    # Before Workflow: every FoLT workflow state names it as its next_action_email_template, so
+    # the approval emails link to the FoLT app (ui_links.py) rather than to the Desk.
+    {"doctype": "Email Template", "filters": [["name", "in", ["FoLT Workflow Action"]]]},
     {"doctype": "Salary Structure", "filters": [["name", "in", FOLT_SALARY_STRUCTURES]]},
     {"doctype": "Workflow", "filters": [["name", "in", FOLT_WORKFLOWS]]},
 ]

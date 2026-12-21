@@ -42,7 +42,9 @@ notification -- so those take the FoLT body written here.
 
 import frappe
 from frappe import _
-from frappe.utils import cint, escape_html, formatdate, get_url_to_form
+from frappe.utils import cint, escape_html, formatdate
+
+from folt_customizations.ui_links import folt_ui_page
 from frappe.utils.user import get_user_fullname
 
 from hrms.hr.doctype.leave_application.leave_application import LeaveApplication
@@ -191,7 +193,8 @@ def _folt_body_applies(settings_field: str) -> bool:
 
 
 def _approver_body(doc):
-    link = get_url_to_form(doc.doctype, doc.name)
+    # The FoLT app's leave approvals page; the Desk form on a site without folt_ui_url.
+    link = folt_ui_page("/hr/leave/approvals", doc.doctype, doc.name)
     approver = doc.leave_approver_name or get_user_fullname(doc.leave_approver) or ""
 
     return f"""
@@ -213,7 +216,7 @@ def _approver_body(doc):
 
 
 def _applicant_body(doc):
-    link = get_url_to_form(doc.doctype, doc.name)
+    link = folt_ui_page("/hr/leave", doc.doctype, doc.name)
     decided_by = get_user_fullname(frappe.session.user) or frappe.session.user
 
     headline, note = {

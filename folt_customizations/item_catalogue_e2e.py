@@ -3,9 +3,10 @@
   * A requester adding a line to a purchase requisition finds items and services by name, code,
     group or description, and sees each by its name -- the code beside it, its group and unit in the
     hint -- never a disabled item, a sales-only one or a variant template. They may pick its unit.
-  * A requester who cannot find an item adds it from the requisition line itself (add_item): it is
-    buyable and non-stock, lands in a leaf group and a unit, is found on the next search, and is
-    never added twice (the same code or name answers with the item already there).
+  * An administrator (System Manager) adds a missing item from the requisition line itself
+    (add_item): it is buyable and non-stock, lands in a leaf group and a unit, is found on the next
+    search, and is never added twice (the same code or name answers with the item already there).
+    A requester, a buyer and a Purchase Manager may not: they pick, or ask for it to be added.
   * The catalogue is kept under Procurement > Settings > Items and services: the Purchase Manager
     adds an item or service, an item group and a unit there; a Purchase User reads them; a
     requester reaches none of the three as a list.
@@ -27,6 +28,7 @@ GROUP = f"{MARK} Field services"
 UNIT = f"{MARK} Boat-day"
 
 REQUESTER = "requester.test@folt.test"  # Employee
+ADMIN = "Administrator"  # holds System Manager, the one role that adds from a requisition line
 BUYER = "purchaser.test@folt.test"  # Purchase User
 MANAGER = "procmanager.test@folt.test"  # Purchase Manager
 
@@ -139,15 +141,18 @@ def adding():
 	name = f"{MARK} Megaphone hire"
 
 	def add(**kw):
-		return as_user(REQUESTER, lambda: pp.add_item(**kw))
+		return as_user(ADMIN, lambda: pp.add_item(**kw))
 
+	check("a requester cannot add one", refused(REQUESTER, lambda: pp.add_item(item_name=f"{MARK} Requester item")))
+	check("a buyer cannot add one", refused(BUYER, lambda: pp.add_item(item_name=f"{MARK} Buyer item")))
+	check("…and nothing was made", not frappe.db.exists("Item", {"item_name": ["in", [f"{MARK} Requester item", f"{MARK} Buyer item"]]}))
 	got = add(item_name=f"  {name}  ", description="Battery megaphone for the community meeting")
-	check("a requester adds an item from the line", got.get("value") == name and got.get("existing") is False, got)
+	check("an administrator adds an item from the line", got.get("value") == name and got.get("existing") is False, got)
 	row = frappe.db.get_value("Item", name, ["item_name", "item_group", "stock_uom", "is_purchase_item", "is_stock_item", "is_sales_item", "disabled"], as_dict=True) or {}
 	check("…named as typed (trimmed), code from the name", row.get("item_name") == name, row)
 	check("…buyable, not stock, not sold", row.get("is_purchase_item") == 1 and row.get("is_stock_item") == 0 and row.get("is_sales_item") == 0, row)
 	check("…in the site's default group and unit", row.get("item_group") == (frappe.db.get_default("item_group") or "Services") and row.get("stock_uom") == (frappe.db.get_default("stock_uom") or "Nos"), row)
-	check("…with a note of who added it", frappe.db.exists("Comment", {"reference_doctype": "Item", "reference_name": name, "content": ["like", f"%{REQUESTER}%"]}))
+	check("…with a note of who added it", frappe.db.exists("Comment", {"reference_doctype": "Item", "reference_name": name, "content": ["like", f"%{ADMIN}%"]}))
 	check("…and the answer is a picker option", got.get("label") == name and "per " in (got.get("description") or ""), got)
 	check("it is offered on the next search", name in [o["value"] for o in as_user(REQUESTER, lambda: pp.link_search("Item", "Megaphone"))])
 	again = add(item_name=name.upper())

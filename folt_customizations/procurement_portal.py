@@ -526,20 +526,27 @@ def _leaf(doctype, value, fallback_key, fallback, where):
 	return value
 
 
+# Who may add an item or service from a requisition line (add_item). The FoLT app offers the
+# "Add" row only to holders of this role (ProcurementPage.tsx, from the session's roles).
+ITEM_ADDER_ROLE = "System Manager"
+
+
 @frappe.whitelist(methods=["POST"])
 def add_item(item_name, item_code=None, item_group=None, stock_uom=None, description=None):
 	"""Add an item or service to the catalogue from a requisition line, without leaving the form.
 
-	Anyone who may raise a requisition may do this (the user's choice, 2026-12-16): ERPNext keeps
-	Item create for the catalogue keepers, so the insert is made here, after the checks, and only
-	as a buyable, non-stock item -- the same defaults Settings gives one. Procurement still keeps
-	it afterwards: they can rename, regroup or disable it under Settings > Items and services.
+	Only an administrator -- System Manager, which the Administrator login holds -- may do this
+	(the user's choice, 2026-12-22, replacing 2026-12-16's "anyone who raises a requisition"):
+	everyone else picks from the catalogue, or asks for the item to be added. The insert is made
+	here, after the checks, and only as a buyable, non-stock item -- the same defaults Settings
+	gives one. Procurement still keeps it afterwards: they can rename, regroup or disable it under
+	Settings > Items and services.
 
 	An item that is already there is not added twice: the same code, or the same name in any case,
 	answers with that item (existing: true) so the line simply picks it."""
 	_only_procurement("Material Request")
-	if not (_may("Material Request", "create") or _may("Item", "create")):
-		frappe.throw(_("Adding an item is for people who raise requisitions."), frappe.PermissionError)
+	if ITEM_ADDER_ROLE not in frappe.get_roles():
+		frappe.throw(_("Only an administrator adds items and services from a requisition. Ask one to add it, then pick it here."), frappe.PermissionError)
 	name = " ".join(cstr(item_name).split())
 	code = " ".join(cstr(item_code).split()) or name
 	if not name:

@@ -104,6 +104,32 @@ PRINT_FORMATS = {
     #
     # Made the default because the doctype has no format of its own, which means it is currently
     # printing frappe's auto layout.
+    # Step 1 of the activity chain. No paper form came before it; this is the sheet the
+    # accountability pack opens with: the activity, its coding and budget, the float riding on
+    # it, whether the concept note and budget are attached, and both approvals.
+    "FoLT Activity Requisition": {
+        "doc_type": "Activity Requisition",
+        "template": "folt_activity_requisition",
+        "stylesheet": "folt_form",
+        "set_as_default": True,
+    },
+    # Step 2: FoLT's own Float Request Form, field for field, with its undertaking and its four
+    # signatures (requested, checked, approved, received).
+    "FoLT Float Request Form": {
+        "doc_type": "Employee Advance",
+        "template": "folt_float_request_form",
+        "stylesheet": "folt_form",
+        "set_as_default": True,
+    },
+    # Step 3 (W-04B): the list payees sign on receipt, attached as signed_list before the list
+    # can be marked paid. Styled as the attendance sheet, which it is the paying half of.
+    "FoLT Reimbursement List": {
+        "doc_type": "Participant Reimbursement List",
+        "template": "folt_reimbursement_list",
+        "stylesheet": "folt_form",
+        "margins": 12.0,
+        "set_as_default": True,
+    },
     "FoLT Attendance Sheet": {
         "doc_type": "Activity Participant List",
         "template": "folt_attendance_sheet",

@@ -267,16 +267,18 @@ def folt_approvals(doc) -> list[dict]:
 	return approvals_for(doc.doctype, doc.name, current_only=True)
 
 
-def folt_signoff(doc, actions) -> dict | None:
+def folt_signoff(doc, actions, from_state=None) -> dict | None:
 	"""Jinja: the latest standing step taken by one of `actions` -- the person who signs a cell.
 
 	`actions` is a workflow action name or a list of them; a list covers a step two transitions
 	can make, such as a Purchase Order approved by the Finance Manager outright or by the
-	Executive Director above the threshold.
+	Executive Director above the threshold. `from_state` tells apart two steps that share an
+	action name: an activity requisition is "Approve"d twice, out of Pending Head of Programs and
+	then out of Pending Head of Finance, and each has its own cell.
 	"""
 	if isinstance(actions, str):
 		actions = [actions]
-	steps = [s for s in folt_approvals(doc) if s.action in actions]
+	steps = [s for s in folt_approvals(doc) if s.action in actions and (not from_state or s.from_state == from_state)]
 	return steps[-1] if steps else None
 
 

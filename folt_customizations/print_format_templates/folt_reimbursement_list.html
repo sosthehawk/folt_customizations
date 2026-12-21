@@ -1,0 +1,139 @@
+{#-
+  FoLT Reimbursement List -- the W-04B list of who is paid from a float, printed for signing.
+
+  Step 3 of the finance workflow is "collect the participants' acknowledgement, then pay": an
+  approved list goes back to the programme officer, each payee signs or thumbprints against their
+  own name and amount, and the signed sheet is attached (signed_list) before the Finance Assistant
+  can mark the list paid -- the retirement of the float rests on it. So this is a sheet people
+  write on, styled as the attendance sheet is (.folt-sheet: repeating headings, signing room,
+  solid rules that survive a phone photo).
+
+  One template, both directions, as the attendance sheet: a payee who has not acknowledged yet
+  gets an empty signature cell; once acknowledged, the cell says how (signature, thumbprint).
+
+  The amount columns are the rate components FoLT pays (transport, sustenance, accommodation);
+  a component nobody on the list is paid is left out, so a transport-only list -- the worked case
+  -- prints three money columns fewer.
+
+  DELIBERATELY NOT PRINTED: id_number, for the attendance sheet's reason. The mobile number is
+  printed because it is where the money goes, and this sheet is the payee's chance to correct it.
+-#}
+{%- from "folt_customizations/print_format_templates/_signoff.html" import signoff -%}
+{%- set currency = frappe.db.get_value("Employee Advance", doc.employee_advance, "currency") if doc.employee_advance else None -%}
+{%- macro money(v) -%}{{ frappe.utils.fmt_money(v or 0, currency=currency) }}{%- endmacro -%}
+{#- Figures in the grid without the currency sign, which the total carries once. -#}
+{#- Whole shillings print without ".00": a grid of nine columns has no room to spare. -#}
+{%- macro num(v) -%}{{ frappe.utils.fmt_money(v, precision=0 if v == (v | int) else 2) if v else "&mdash;" }}{%- endmacro -%}
+{%- set rows = doc.participants or [] -%}
+{#- The long headings break by hand: wkhtmltopdf's WebKit ignores soft hyphens, and an unbroken
+    "Accommodation" runs into the next column. -#}
+{%- set components =
+      ([("transport", _("Transport"))] if rows | selectattr("transport") | list else [])
+    + ([("sustenance", "Suste-<br>nance")] if rows | selectattr("sustenance") | list else [])
+    + ([("accommodation", "Accom-<br>modation")] if rows | selectattr("accommodation") | list else []) -%}
+{#- Column widths that always add up to the page. The fixed columns (#, mobile, location, amount)
+    take 42%; each rate component 9%; what is left is shared by the name and the signature, and
+    the signature -- where a hand has to fit -- gets the larger share as components drop out. -#}
+{%- set name_width = 16 + 4 * (3 - components | length) -%}
+{%- set sign_width = 58 - 9 * (components | length) - name_width -%}
+{%- set preparer = frappe.db.get_value("User", doc.owner, "full_name") -%}
+{%- set advance = frappe.db.get_value("Employee Advance", doc.employee_advance, ["name", "employee_name", "folt_budget_line"], as_dict=True) if doc.employee_advance else None -%}
+
+{% include "folt_customizations/print_format_templates/_page_frame.html" %}
+
+<div class="folt-form folt-sheet">
+
+  <div class="folt-title">{{ _("Participant Reimbursement List") }}</div>
+  <div class="folt-subtitle">{{ doc.name }}{% if doc.folt_activity_title %} &middot; {{ doc.folt_activity_title }}{% endif %}</div>
+  <hr class="folt-rule">
+
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("Activity") }}</td>
+      <td class="value">{{ doc.folt_activity_title or doc.activity or "&mdash;" }}</td>
+      <td class="label">{{ _("Requisition") }}</td>
+      <td class="value">{{ doc.folt_activity_requisition or "&mdash;" }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Float") }}</td>
+      <td class="value">
+        {%- if advance %}{{ advance.name }} &middot; {{ advance.employee_name }}{% else %}&mdash;{% endif -%}
+      </td>
+      <td class="label">{{ _("Attendance Register") }}</td>
+      <td class="value">{{ doc.attendance_reference or "&mdash;" }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Budget Line") }}</td>
+      <td class="value">{{ (advance and advance.folt_budget_line) or "&mdash;" }}</td>
+      <td class="label">{{ _("Prepared By") }}</td>
+      <td class="value">{{ preparer or doc.owner }}</td>
+    </tr>
+  </table>
+
+  <table class="folt-lines payees">
+    <thead>
+      <tr>
+        <th class="mid" style="width: 4%;">{{ _("#") }}</th>
+        <th style="width: {{ name_width }}%;">{{ _("Name") }}</th>
+        <th class="mid" style="width: 12%;">{{ _("Mobile") }}</th>
+        <th style="width: 14%;">{{ _("Location") }}</th>
+        {%- for key, label in components %}
+        <th class="num" style="width: 9%;">{{ label }}</th>
+        {%- endfor %}
+        <th class="num" style="width: 12%;">{{ _("Amount") }}</th>
+        <th style="width: {{ sign_width }}%;">{{ _("Signature /") }}<br>{{ _("Thumbprint") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {%- for row in rows %}
+      <tr>
+        <td class="mid">{{ loop.index }}</td>
+        <td>{{ row.participant_name or "" }}{% if row.off_register %} <span class="muted">({{ _("not on register") }})</span>{% endif %}</td>
+        <td class="mid">{{ row.mobile_number or "&mdash;" }}</td>
+        <td>{{ row.location or "&mdash;" }}</td>
+        {%- for key, label in components %}
+        <td class="num">{{ num(row[key]) }}</td>
+        {%- endfor %}
+        <td class="num"><b>{{ num(row.amount) }}</b></td>
+        <td class="sign">
+          {%- if row.acknowledgement in ("Signature", "Thumbprint") %}{{ _(row.acknowledgement) }}
+          {%- elif row.acknowledgement == "None" %}{{ _("Not acknowledged") }}
+          {%- endif -%}
+          {%- if row.payment_status and row.payment_status != "Pending" %}<br><span class="muted">{{ _(row.payment_status) }}{% if row.payment_reference %} &middot; {{ row.payment_reference }}{% endif %}</span>{% endif -%}
+        </td>
+      </tr>
+      {%- endfor %}
+      <tr class="total">
+        <td colspan="{{ 4 + components | length }}" class="num">{{ _("Total") }}{% if currency %} ({{ currency }}){% endif %} &middot; {{ rows | length }} {{ _("payees") }}</td>
+        <td class="num">{{ num(doc.total_amount) }}</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("Float Disbursed") }}</td>
+      <td class="value">{{ money(doc.advance_disbursed) if doc.advance_disbursed else "&mdash;" }}</td>
+      <td class="label">{{ _("Paid So Far") }}</td>
+      <td class="value">{{ money(doc.total_paid) }}</td>
+    </tr>
+  </table>
+
+  <div class="folt-state">
+    {{ _("Status") }}: <span class="pill">{{ _(doc.workflow_state) if doc.workflow_state else _("Draft") }}</span>
+  </div>
+
+  <table class="folt-signoff">
+    <tr>
+      {{ signoff(doc, "Prepared By", preparer or "", ["Submit for Review"]) }}
+      {{ signoff(doc, "Reviewed By", _("Finance Officer"), ["Review & Forward"]) }}
+      {{ signoff(doc, "Approved By", _("Executive Director"), ["Approve"]) }}
+    </tr>
+  </table>
+
+  <div class="folt-note">
+    {{ _("Each payee signs or thumbprints against their own name and amount on receipt. A thumbprint is evidence exactly as a signature is. Check the mobile number before signing: it is where the money is sent. This signed list is attached to the reimbursement list before it is marked paid.") }}
+  </div>
+
+</div>

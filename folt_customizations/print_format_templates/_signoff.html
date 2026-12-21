@@ -4,13 +4,14 @@
     {% from "folt_customizations/print_format_templates/_signoff.html" import signoff %}
     {{ signoff(doc, "Authorised By", _("Executive Director"), ["Approve"]) }}
 
-  `actions` names the workflow action(s) whose taker signs the cell (approval_signatures.folt_signoff).
+  `actions` names the workflow action(s) whose taker signs the cell (approval_signatures.folt_signoff);
+  `from_state` narrows it when two steps share an action name (a requisition is approved twice).
   Taken: the drawn signature sits on the line, with the approver's name, designation and the date
   under it. Not taken yet, or signed from a screen with no pad: the line is left for a wet
   signature, and the role that owes it is printed under it as before.
 -#}
-{%- macro signoff(doc, label, who, actions=None) -%}
-{%- set s = folt_signoff(doc, actions) if actions else None -%}
+{%- macro signoff(doc, label, who, actions=None, from_state=None) -%}
+{%- set s = folt_signoff(doc, actions, from_state) if actions else None -%}
 <td>
   <div class="line">{% if s and s.signature %}<img class="sig" src="{{ s.signature }}" alt="">{% endif %}</div>
   <div class="role">{{ _(label) }}</div>

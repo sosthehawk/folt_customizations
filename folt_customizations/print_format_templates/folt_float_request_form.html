@@ -1,0 +1,138 @@
+{#-
+  FoLT Float Request Form -- step 2 of the activity chain, printed from the Employee Advance.
+
+  This is FoLT's own paper form, field for field (the worked case in "Finance Workflow Example",
+  page 2): the date, what the float is for, the amount in figures and in words with its currency,
+  the coding -- budget line and donor, "provided by the person requesting" -- and four signatures:
+  requested, checked, approved, and received. The undertaking printed above the signatures is the
+  form's own wording; float_lifecycle turns its three days into the Accountable By date and a
+  daily sweep, and the date is printed here so the holder signs against it.
+
+  Requested and Received are wet signatures: the float is raised for its holder (activity_chain
+  fills it from the approved requisition) and handed over in cash or by M-Pesa, and neither is a
+  workflow move. Checked (Finance Officer) and Approved (Executive Director) come off the
+  workflow, with their drawn signatures where they signed on a pad.
+
+  The paper form's "Float Request Budget" breakdown is the activity budget, which is attached to
+  the requisition (SOP step 1) rather than retyped onto the float; the print points at it.
+-#}
+{%- from "folt_customizations/print_format_templates/_signoff.html" import signoff -%}
+{%- macro money(v) -%}{{ frappe.utils.fmt_money(v or 0, currency=doc.currency) }}{%- endmacro -%}
+{%- set designation = frappe.db.get_value("Employee", doc.employee, "designation") if doc.employee else None -%}
+{%- set donor = frappe.db.get_value("FoLT Donor", doc.folt_donor_code, "donor_name") if doc.folt_donor_code else None -%}
+{%- set requisition = frappe.db.get_value(
+      "Activity Requisition", doc.folt_activity_requisition,
+      ["name", "activity_program", "activity_date", "activity_end_date", "budget_amount", "budget_document"],
+      as_dict=True) if doc.folt_activity_requisition else None -%}
+{%- set activity = doc.folt_activity_title or (requisition and requisition.activity_program) or doc.purpose -%}
+{%- set disbursed = (doc.paid_amount or 0) > 0 -%}
+
+{% include "folt_customizations/print_format_templates/_page_frame.html" %}
+
+<div class="folt-form">
+
+  <div class="folt-title">{{ _("Float Request Form") }}</div>
+  <div class="folt-subtitle">{{ doc.name }}{% if requisition %} &middot; {{ _("for requisition") }} {{ requisition.name }}{% endif %}</div>
+  <hr class="folt-rule">
+
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("Date") }}</td>
+      <td class="value">{{ frappe.utils.formatdate(doc.posting_date) }}</td>
+      <td class="label">{{ _("Department") }}</td>
+      <td class="value">{{ doc.department or "&mdash;" }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("For (activity)") }}</td>
+      <td class="value" colspan="3"><b>{{ activity or "&mdash;" }}</b>
+        {%- if requisition and requisition.activity_date %}
+        <br><span class="muted">{{ frappe.utils.formatdate(requisition.activity_date) }}
+          {%- if requisition.activity_end_date and requisition.activity_end_date != requisition.activity_date %} &ndash; {{ frappe.utils.formatdate(requisition.activity_end_date) }}{% endif %}</span>
+        {%- endif %}
+      </td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Purpose") }}</td>
+      <td class="value" colspan="3">{{ doc.purpose or "&mdash;" }}</td>
+    </tr>
+  </table>
+
+  <table class="folt-lines">
+    <tr>
+      <th style="width:26%">{{ _("Amount (figures)") }}</th>
+      <th style="width:14%" class="mid">{{ _("Currency") }}</th>
+      <th style="width:60%">{{ _("Amount (words)") }}</th>
+    </tr>
+    <tr class="total">
+      <td class="num">{{ money(doc.advance_amount) }}</td>
+      <td class="mid">{{ doc.currency }}</td>
+      <td>{{ frappe.utils.money_in_words(doc.advance_amount or 0, doc.currency) }}</td>
+    </tr>
+  </table>
+
+  <table class="folt-lines">
+    <tr>
+      <th style="width:26%">{{ _("Coding") }}</th>
+      <th style="width:74%"></th>
+    </tr>
+    <tr><td>{{ _("Budget Line") }}</td><td>{{ doc.folt_budget_line or "&mdash;" }}</td></tr>
+    <tr>
+      <td>{{ _("Donor") }}</td>
+      <td>{% if donor and donor != doc.folt_donor_code %}{{ donor }} <span class="muted">({{ doc.folt_donor_code }})</span>{% else %}{{ doc.folt_donor_code or "&mdash;" }}{% endif %}</td>
+    </tr>
+    <tr><td>{{ _("Activity (Project)") }}</td><td>{{ doc.folt_project or "&mdash;" }}</td></tr>
+    <tr>
+      <td>{{ _("Budget Breakdown") }}</td>
+      <td>
+        {%- if requisition and requisition.budget_document -%}
+        {{ _("The activity budget attached to requisition {0}").format(requisition.name) }}
+        ({{ requisition.budget_document.split("/")[-1] }}{% if requisition.budget_amount %}, {{ _("total") }} {{ money(requisition.budget_amount) }}{% endif %})
+        {%- else -%}
+        {{ _("Attach a detailed breakdown of the amount being requested.") }}
+        {%- endif -%}
+      </td>
+    </tr>
+  </table>
+
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("Float Holder") }}</td>
+      <td class="value">{{ doc.employee_name }}{% if designation %}, {{ designation }}{% endif %}</td>
+      <td class="label">{{ _("Accountable By") }}</td>
+      <td class="value"><b>{{ frappe.utils.formatdate(doc.folt_retire_by) if doc.folt_retire_by else _("3 days after the activity") }}</b></td>
+    </tr>
+    {%- if disbursed %}
+    <tr>
+      <td class="label">{{ _("Disbursed") }}</td>
+      <td class="value">{{ money(doc.paid_amount) }}{% if doc.mode_of_payment %} &middot; {{ doc.mode_of_payment }}{% endif %}</td>
+      <td class="label">{{ _("Accounted / Returned") }}</td>
+      <td class="value">{{ money(doc.claimed_amount) }} / {{ money(doc.return_amount) }}</td>
+    </tr>
+    {%- endif %}
+  </table>
+
+  <div class="folt-memo">
+    {{ _("I hereby agree to abide by the rules governing the floats by signing this request form. Any unaccounted floats beyond 3 days after a trip should automatically be recovered from my salary or benefits without further notice. Floats are issued to staff only.") }}
+  </div>
+
+  <div class="folt-state">
+    {{ _("Status") }}: <span class="pill">{{ _(doc.workflow_state or doc.status) }}</span>
+  </div>
+  {%- if doc.folt_rejection_reason and doc.workflow_state == "Rejected" %}
+  <div class="folt-memo"><b>{{ _("Rejected") }}:</b> {{ doc.folt_rejection_reason }}</div>
+  {%- endif %}
+
+  <table class="folt-signoff four">
+    <tr>
+      {{ signoff(doc, "Requested By", doc.employee_name) }}
+      {{ signoff(doc, "Checked By", _("Finance Officer"), ["Check"]) }}
+      {{ signoff(doc, "Approved By", _("Executive Director"), ["Approve"]) }}
+      {{ signoff(doc, "Received By", doc.employee_name) }}
+    </tr>
+  </table>
+
+  <div class="folt-note">
+    {{ _("The holder accounts for this float on the Float Expense Report, with receipts and the signed reimbursement list, by the Accountable By date.") }}
+  </div>
+
+</div>

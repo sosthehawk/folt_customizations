@@ -167,9 +167,12 @@ table.folt-signoff {
   page-break-inside: avoid;
 }
 
+/* Top-aligned, so every cell's rule sits at the same height: a signed cell carries a name and a
+   date under its rule, an unsigned one only the role that owes it, and bottom alignment lifted the
+   rules of the longer cells above the others. */
 table.folt-signoff td {
   padding: 0 10px 0 0 !important;
-  vertical-align: bottom;
+  vertical-align: top;
   font-size: 9.5pt;
   width: 33%;
 }
@@ -263,4 +266,36 @@ table.folt-signoff .when {
 .folt-sheet table.folt-lines th,
 .folt-sheet table.folt-lines td {
   border: 1.4px solid #000;
+}
+
+/* Secondary text inside a cell: a code beside its title, an amount in words, a payment reference. */
+.folt-form .muted {
+  color: #555;
+  font-size: 8.5pt;
+}
+
+/* Four signatures (the Float Request Form: requested, checked, approved, received). */
+table.folt-signoff.four td {
+  width: 25%;
+}
+
+/* The reimbursement list's signature column: the payee's mark, with the payout under it. */
+.folt-sheet table.folt-lines td.sign {
+  font-size: 8.5pt;
+}
+
+/* The reimbursement list's grid holds up to nine columns. Fixed layout keeps it to the page width
+   (each column keeps its share), and frappe's `.print-format td, th { padding: 6px !important }`
+   would leave a 10% money column almost no room, so the grid sets its own type and padding. */
+.folt-sheet table.folt-lines.payees {
+  table-layout: fixed;
+}
+.folt-sheet table.folt-lines.payees td,
+.folt-sheet table.folt-lines.payees th {
+  font-size: 8.5pt;
+  padding: 3px 4px !important;
+  word-wrap: break-word; /* wkhtmltopdf's WebKit predates overflow-wrap */
+}
+.folt-sheet table.folt-lines.payees th {
+  font-size: 7.5pt; /* "Transport" in bold has to fit a 9% column */
 }

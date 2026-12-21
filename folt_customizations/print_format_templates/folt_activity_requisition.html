@@ -1,0 +1,145 @@
+{#-
+  FoLT Activity Requisition -- step 1 of the activity chain, the authority to plan and spend.
+
+  There is no paper form this replaces: the requisition was born in the ERP. What the print is
+  for is the file -- the accountability pack a funder's auditor opens starts with the approved
+  requisition, and it has to show, on one sheet, what the activity is, what it may cost and
+  against which coding, whether a cash float rides on it, and that Programs and then Finance
+  approved it. The concept note and the activity budget travel as attachments (SOP step 1); the
+  print says whether they are there rather than reprinting them.
+
+  Coded masters (programme, location, donor, grant, activity type, budget line) are named by code,
+  so each is shown by its title, read through the print sandbox's db.get_value.
+-#}
+{%- from "folt_customizations/print_format_templates/_signoff.html" import signoff -%}
+{%- set currency = frappe.db.get_value("Company", doc.company, "default_currency") if doc.company else None -%}
+{%- macro money(v) -%}{{ frappe.utils.fmt_money(v or 0, currency=currency) }}{%- endmacro -%}
+{#- A master's title beside its code, when it has a title field and the two differ. -#}
+{%- macro titled(doctype, name) -%}
+{%- if not name -%}&mdash;
+{%- else -%}
+{%- set meta = frappe.get_meta(doctype) -%}
+{%- set title = frappe.db.get_value(doctype, name, meta.title_field) if meta.title_field else None -%}
+{%- if title and title != name %}{{ title }} <span class="muted">({{ name }})</span>{% else %}{{ name }}{% endif -%}
+{%- endif -%}
+{%- endmacro -%}
+{%- set requester = frappe.db.get_value("Employee", doc.requested_by, ["employee_name", "designation"], as_dict=True) if doc.requested_by else None -%}
+{%- set holder = frappe.db.get_value("Employee", doc.float_holder, ["employee_name", "designation"], as_dict=True) if doc.float_holder else None -%}
+{%- set approved = doc.workflow_state == "Approved" -%}
+
+{% include "folt_customizations/print_format_templates/_page_frame.html" %}
+
+<div class="folt-form">
+
+  <div class="folt-title">{{ _("Activity Requisition") }}</div>
+  <div class="folt-subtitle">
+    {{ doc.name }}
+    {%- if doc.activity_date %} &middot; {{ frappe.utils.formatdate(doc.activity_date, "d MMMM yyyy") }}
+      {%- if doc.activity_end_date and doc.activity_end_date != doc.activity_date %} {{ _("to") }} {{ frappe.utils.formatdate(doc.activity_end_date, "d MMMM yyyy") }}{% endif %}
+    {%- endif %}
+  </div>
+  <hr class="folt-rule">
+
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("Activity") }}</td>
+      <td class="value" colspan="3"><b>{{ doc.activity_program or "&mdash;" }}</b></td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Requested By") }}</td>
+      <td class="value">{{ (requester and requester.employee_name) or doc.requested_by or "&mdash;" }}</td>
+      <td class="label">{{ _("Job Title") }}</td>
+      <td class="value">{{ (requester and requester.designation) or "&mdash;" }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Venue") }}</td>
+      <td class="value">{{ doc.venue or "&mdash;" }}</td>
+      <td class="label">{{ _("Location") }}</td>
+      <td class="value">{{ titled("FoLT Location", doc.location) }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Programme") }}</td>
+      <td class="value">{{ titled("FoLT Program", doc.program) }}</td>
+      <td class="label">{{ _("Activity Type") }}</td>
+      <td class="value">{{ titled("FoLT Activity Template", doc.activity_template) }}</td>
+    </tr>
+  </table>
+
+  <table class="folt-lines">
+    <tr>
+      <th style="width:22%">{{ _("Coding") }}</th>
+      <th style="width:78%"></th>
+    </tr>
+    <tr><td>{{ _("Donor") }}</td><td>{{ titled("FoLT Donor", doc.donor) }}</td></tr>
+    <tr><td>{{ _("Grant / Project") }}</td><td>{{ titled("FoLT Grant Project", doc.grant_project) }}</td></tr>
+    <tr>
+      <td>{{ _("Budget Line") }}</td>
+      <td>
+        {{- doc.budget_line or "" -}}
+        {%- if doc.budget_classification %}{% if doc.budget_line %} &middot; {% endif %}{{ titled("FoLT Budget Line", doc.budget_classification) }}{% endif -%}
+        {%- if not doc.budget_line and not doc.budget_classification %}&mdash;{% endif -%}
+      </td>
+    </tr>
+    <tr><td>{{ _("Activity (Project)") }}</td><td>{{ doc.project or "&mdash;" }}</td></tr>
+    <tr><td>{{ _("Cost Centre") }}</td><td>{{ doc.cost_center or "&mdash;" }}</td></tr>
+    <tr class="total">
+      <td>{{ _("Budget Amount") }}</td>
+      <td>{{ money(doc.budget_amount) }}<br><span class="muted">{{ frappe.utils.money_in_words(doc.budget_amount or 0, currency) }}</span></td>
+    </tr>
+    <tr>
+      <td>{{ _("Cash Float") }}</td>
+      <td>
+        {%- if doc.float_required -%}
+        <b>{{ money(doc.float_amount or doc.budget_amount) }}</b>, {{ _("held by") }}
+        {{ (holder and holder.employee_name) or (requester and requester.employee_name) or "&mdash;" }}
+        {%- set designation = (holder and holder.designation) or (not holder and requester and requester.designation) -%}
+        {%- if designation %}, {{ designation }}{% endif -%}
+        {%- else -%}
+        {{ _("None: no cash float on this activity") }}
+        {%- endif -%}
+      </td>
+    </tr>
+  </table>
+
+  <div class="folt-block">
+    <div class="heading">{{ _("Description / Justification") }}</div>
+    <div class="body">{{ doc.description or "" }}</div>
+  </div>
+
+  <table class="folt-lines">
+    <tr>
+      <th style="width:30%">{{ _("Supporting Document") }}</th>
+      <th style="width:70%">{{ _("Attached") }}</th>
+    </tr>
+    {%- for label, url in [(_("Concept Note"), doc.concept_note), (_("Activity Budget"), doc.budget_document)] %}
+    <tr>
+      <td>{{ label }}</td>
+      <td>{% if url %}{{ url.split("/")[-1] }}{% else %}<b>{{ _("Not attached") }}</b>{% endif %}</td>
+    </tr>
+    {%- endfor %}
+  </table>
+
+  <div class="folt-state">
+    {{ _("Status") }}: <span class="pill">{{ _(doc.workflow_state) if doc.workflow_state else _("Draft") }}</span>
+  </div>
+  {%- if doc.folt_rejection_reason and doc.workflow_state in ("Draft", "Rejected") %}
+  <div class="folt-memo"><b>{{ _("Returned") if doc.workflow_state == "Draft" else _("Rejected") }}:</b> {{ doc.folt_rejection_reason }}</div>
+  {%- endif %}
+
+  <table class="folt-signoff">
+    <tr>
+      {{ signoff(doc, "Requested By", (requester and requester.employee_name) or "", ["Submit for Review"]) }}
+      {{ signoff(doc, "Approved for Programs", _("Head of Programs"), ["Approve"], "Pending Head of Programs") }}
+      {{ signoff(doc, "Approved for Finance", _("Head of Finance"), ["Approve"], "Pending Head of Finance") }}
+    </tr>
+  </table>
+
+  <div class="folt-note">
+    {%- if approved %}
+    {{ _("Approved: the activity may proceed within the budget above. A cash float is requested separately on the Float Request Form, filled from this requisition.") }}
+    {%- else %}
+    {{ _("Not yet approved: no activity spending or cash float may be committed against this requisition until both approvals above are given.") }}
+    {%- endif %}
+  </div>
+
+</div>

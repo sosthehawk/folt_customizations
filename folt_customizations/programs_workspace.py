@@ -42,6 +42,12 @@ _PENDING = (wp.PROGRAMS_REVIEW, wp.FINANCE_REVIEW)
 COMING_UP_DAYS = 30
 
 
+def _work_plan(doctype):
+	"""The BFF's shared edge names the doctype on every document call; here it can only be one."""
+	if doctype != wp.DOCTYPE:
+		frappe.throw(_("{0} is not part of the Programs workspace.").format(doctype), frappe.PermissionError)
+
+
 def _only_readers():
 	if not set(frappe.get_roles()) & set(READERS):
 		frappe.throw(_("The Programs workspace is open to the programme, finance and audit roles only."), frappe.PermissionError)
@@ -98,6 +104,8 @@ def workspace():
 		"fiscal_years": frappe.get_all("Fiscal Year", filters={"disabled": 0}, pluck="name", order_by="year_start_date desc"),
 		"quarter": quarter,
 		"can_plan": bool(frappe.has_permission(wp.DOCTYPE, "create")),
+		# Start requisition is offered only to whoever may raise one (the Employee role on FoLT).
+		"can_requisition": bool(frappe.has_permission("Activity Requisition", "create")),
 		"waiting": waiting,
 		"drafts": [_plain(p) for p in mine if p.workflow_state == wp.DRAFT],
 		"submitted": [_plain(p) for p in mine if p.workflow_state in _PENDING],
@@ -171,11 +179,12 @@ def _quarters(fiscal_year):
 
 
 @frappe.whitelist()
-def plan(name):
+def record(doctype, name):
 	"""A plan with what its screen needs: the document, the moves this person may make, signatures,
 	timeline, files and print formats (record_view), plus its quarters, each allocation's headroom,
 	and the versions it belongs to."""
 	_only_readers()
+	_work_plan(doctype)
 	view = record_view(wp.DOCTYPE, name)
 	doc = frappe.get_doc(wp.DOCTYPE, name)
 	planned = wp._planned_by_allocation(doc)
@@ -209,17 +218,19 @@ def _versions(doc):
 
 
 @frappe.whitelist(methods=["POST"])
-def save(doc, name=None):
+def save(doctype, doc, name=None):
 	"""Save a plan (new or existing). Never moves it: Submit is a workflow step (act)."""
 	_only_readers()
+	_work_plan(doctype)
 	target = save_doc(wp.DOCTYPE, doc, name, protected=_PROTECTED)
 	return {"name": target.name}
 
 
 @frappe.whitelist(methods=["POST"])
-def act(name, action, transition=None, reason=None, signature=None, remember=0):
+def act(doctype, name, action, transition=None, reason=None, signature=None, remember=0):
 	"""A workflow step (with the turn-down reason and approval signature), or delete a draft."""
 	_only_readers()
+	_work_plan(doctype)
 	if action not in ("transition", "delete"):
 		frappe.throw(_("A work plan moves only by its approval steps."), frappe.PermissionError)
 	return act_on(wp.DOCTYPE, name, action, transition, reason, signature, remember)
@@ -252,8 +263,9 @@ def plan_lines(program, date=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def attach(docname):
+def attach(doctype, docname):
 	_only_readers()
+	_work_plan(doctype)
 	return attach_file(wp.DOCTYPE, docname)
 
 

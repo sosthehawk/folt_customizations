@@ -351,14 +351,14 @@ def walk(m):
 	hop_view = as_user(HOP, ws.workspace)
 	check("a plan waiting on the Head of Programs is in their queue, with the actions open to them", any(w["name"] == waiting and "Approve" in w["actions"] for w in hop_view["waiting"]), [w["name"] for w in hop_view["waiting"]])
 	check("it is not in the Head of Finance's yet", waiting not in [w["name"] for w in as_user(HOF, ws.workspace)["waiting"]])
-	view = as_user(HOP, lambda: ws.plan(waiting))
+	view = as_user(HOP, lambda: ws.record(wp.DOCTYPE, waiting))
 	check("the plan screen carries quarters, allocation headroom and its moves",
 	      len(view["quarters"]) == 4 and any(a["name"] == m.meetings and a["planned"] == 10_000 for a in view["allocations"]) and {t["action"] for t in view["workflow"]["transitions"]} == {"Approve", "Return for Revision"},
 	      view["workflow"]["transitions"])
-	versions = as_user(TEAM, lambda: ws.plan(revision))["versions"]
+	versions = as_user(TEAM, lambda: ws.record(wp.DOCTYPE, revision))["versions"]
 	check("and the versions it belongs to", [v["name"] for v in versions] == [name, revision], versions)
-	expect_throw("the edge moves a plan only by its steps", lambda: as_user(PLANNER, lambda: ws.act(waiting, "submit")), exc=frappe.PermissionError)
-	saved = as_user(PLANNER, lambda: ws.save({"plan_title": f"{MARK} Saved through the edge", "program": m.program, "fiscal_year": m.fy, "planner": HOP, "total_annual": 9,
+	expect_throw("the edge moves a plan only by its steps", lambda: as_user(PLANNER, lambda: ws.act(wp.DOCTYPE, waiting, "submit")), exc=frappe.PermissionError)
+	saved = as_user(PLANNER, lambda: ws.save(wp.DOCTYPE, {"plan_title": f"{MARK} Saved through the edge", "program": m.program, "fiscal_year": m.fy, "planner": HOP, "total_annual": 9,
 	                                          "lines": [line(m, f"{MARK} Edge line", m.transport, (1_000, 0, 0, 0))]}))["name"]
 	sv = frappe.get_doc(wp.DOCTYPE, saved)
 	check("a save through the edge cannot name another planner or set a total", sv.planner == PLANNER and sv.total_annual == 1_000, (sv.planner, sv.total_annual))

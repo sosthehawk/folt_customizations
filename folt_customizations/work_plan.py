@@ -6,9 +6,12 @@ programme's operative plan for that fiscal year: requisitions are measured again
 when they go over (check_requisition). It is changed by revision, never by editing: an approved
 plan is copied into a new draft (make_revision), and approving that draft supersedes the original.
 
-Money is entered by quarter only. Halves and the year are sums, computed here on every save, so the
-three views the workspace offers -- quarterly, semi-annual, annual -- can never disagree. Quarters
-are the fiscal year's, not the calendar's: FoLT's year starts in July, so Q1 is July to September.
+Money is entered by quarter, or -- line by line, where the planner wants it -- by month: a monthly
+line's quarters are its three months added up (refresh_totals), so every other figure still rests on
+quarters. Halves and the year are sums, computed here on every save, so the views the workspace
+offers -- monthly, quarterly, semi-annual, annual -- can never disagree. Quarters and months are the
+fiscal year's, not the calendar's: FoLT's year starts in July, so Q1 is July to September and month
+1 is July.
 """
 
 import frappe
@@ -28,6 +31,10 @@ AGREED = (APPROVED, SUPERSEDED)
 
 QUARTERS = ("q1", "q2", "q3", "q4")
 HALVES = {"h1": ("q1", "q2"), "h2": ("q3", "q4")}
+MONTHS = tuple(f"m{n}" for n in range(1, 13))
+# The months of each quarter: month 1 is the fiscal year's first.
+QUARTER_MONTHS = {q: MONTHS[3 * i : 3 * i + 3] for i, q in enumerate(QUARTERS)}
+QUARTERLY, MONTHLY = "Quarterly", "Monthly"
 
 STAMPS = ("programs_approved_by", "programs_approved_on", "finance_approved_by", "finance_approved_on")
 
@@ -46,6 +53,16 @@ def quarter_windows(fiscal_year: str) -> list[tuple]:
 		q_start = add_months(start, 3 * n)
 		q_end = end if n == 3 else min(add_days(add_months(start, 3 * (n + 1)), -1), end)
 		windows.append((getdate(q_start), getdate(q_end)))
+	return windows
+
+
+def month_windows(fiscal_year: str) -> list[tuple]:
+	"""[(start, end)] for months 1..12 of a fiscal year. The last month ends with the year."""
+	start, end = quarter_windows(fiscal_year)[0][0], quarter_windows(fiscal_year)[-1][1]
+	windows = []
+	for n in range(12):
+		m_end = end if n == 11 else min(add_days(add_months(start, n + 1), -1), end)
+		windows.append((getdate(add_months(start, n)), getdate(m_end)))
 	return windows
 
 
@@ -115,6 +132,7 @@ def refresh_totals(doc):
 		# A revision copies the key with the line, so the activity's requisitions follow it.
 		if not line.line_key:
 			line.line_key = frappe.generate_hash(length=12)
+		phase(line)
 		for q in QUARTERS:
 			if flt(line.get(q)) < 0:
 				frappe.throw(_("Row {0}: {1} cannot be negative.").format(line.idx, q.upper()), title=_("Negative amount"))
@@ -127,6 +145,21 @@ def refresh_totals(doc):
 	doc.total_annual = sum(totals.values())
 	doc.envelope = sum(flt(a.amount) for a in allocations(doc.program, doc.fiscal_year))
 	doc.unallocated = flt(doc.envelope) - flt(doc.total_annual)
+
+
+def phase(line):
+	"""A monthly line's quarters are its months; a quarterly line keeps no months, so a line switched
+	back to quarters never carries months nobody sees."""
+	if line.get("phasing") != MONTHLY:
+		line.phasing = QUARTERLY
+		for m in MONTHS:
+			line.set(m, 0)
+		return
+	for n, m in enumerate(MONTHS, start=1):
+		if flt(line.get(m)) < 0:
+			frappe.throw(_("Row {0}: month {1} cannot be negative.").format(line.idx, n), title=_("Negative amount"))
+	for q, months in QUARTER_MONTHS.items():
+		line.set(q, sum(flt(line.get(m)) for m in months))
 
 
 def check_lines(doc, strict: bool):
@@ -163,7 +196,7 @@ def check_lines(doc, strict: bool):
 			if not line.funding_allocation:
 				problems.append(_("{0} has no funding allocation.").format(row))
 			if not flt(line.annual):
-				problems.append(_("{0} has no money in any quarter.").format(row))
+				problems.append(_("{0} has no money in any quarter or month.").format(row))
 
 	if strict and not doc.lines:
 		problems.append(_("The plan has no activities."))
@@ -381,10 +414,13 @@ def check_requisition(doc, method=None):
 
 # --- budget vs actual ---------------------------------------------------------------------------
 
+# Each view's periods, as the months they cover. A quarterly line's money is known by quarter only,
+# so it has a planned figure in a period only when the period is made of whole quarters.
 VIEWS = {
-	"quarterly": [("q1", ("q1",)), ("q2", ("q2",)), ("q3", ("q3",)), ("q4", ("q4",))],
-	"semiannual": [("h1", ("q1", "q2")), ("h2", ("q3", "q4"))],
-	"annual": [("year", QUARTERS)],
+	"monthly": [(m, (m,)) for m in MONTHS],
+	"quarterly": [(q, QUARTER_MONTHS[q]) for q in QUARTERS],
+	"semiannual": [(h, QUARTER_MONTHS[a] + QUARTER_MONTHS[b]) for h, (a, b) in HALVES.items()],
+	"annual": [("year", MONTHS)],
 }
 
 
@@ -404,21 +440,25 @@ def budget_vs_actual(plan, view: str = "quarterly") -> dict:
 	"""Planned, committed, spent and remaining, per plan line and per period of the view.
 
 	Committed is what approved-or-pending requisitions ask for; spent is what their floats have
-	retired. Both fall in the quarter of the activity's date. A requisition for the programme's year
+	retired. Both fall in the month of the activity's date. A requisition for the programme's year
 	that names no plan activity is shown as unplanned, beneath the lines: money that went out of the
 	plan is exactly what a budget-vs-actual has to show.
+
+	In the monthly view a line planned by quarter has no planned figure for a month (None, and so no
+	remaining or burn): its money was never split. `unphased` counts those lines, so the screen can
+	say where their money shows.
 	"""
 	if view not in VIEWS:
-		frappe.throw(_("Choose quarterly, semiannual or annual."))
-	windows = quarter_windows(plan.fiscal_year)
+		frappe.throw(_("Choose monthly, quarterly, semiannual or annual."))
+	windows = month_windows(plan.fiscal_year)
 
-	def quarter_key(date):
+	def month_key(date):
 		if not date:
 			return None
 		day = getdate(date)
-		for n, (start, end) in enumerate(windows, start=1):
+		for n, (start, end) in enumerate(windows):
 			if start <= day <= end:
-				return f"q{n}"
+				return MONTHS[n]
 		return None
 
 	keys = [l.line_key for l in plan.lines if l.line_key]
@@ -433,52 +473,91 @@ def budget_vs_actual(plan, view: str = "quarterly") -> dict:
 	spent = _spent([r.name for r in committed] + [r.name for r in unplanned])
 
 	def empty():
-		return {q: {"planned": 0.0, "committed": 0.0, "spent": 0.0} for q in QUARTERS}
+		return {m: {"committed": 0.0, "spent": 0.0} for m in MONTHS}
+
+	def add(cells, r):
+		m = month_key(r.activity_date)
+		if m:
+			cells[m]["committed"] += flt(r.budget_amount)
+			cells[m]["spent"] += spent.get(r.name, 0)
 
 	by_key = {key: empty() for key in keys}
 	for r in committed:
-		q = quarter_key(r.activity_date)
-		if q and r.line_key in by_key:
-			by_key[r.line_key][q]["committed"] += flt(r.budget_amount)
-			by_key[r.line_key][q]["spent"] += spent.get(r.name, 0)
+		if r.line_key in by_key:
+			add(by_key[r.line_key], r)
 	off_plan = empty()
 	for r in unplanned:
-		q = quarter_key(r.activity_date)
-		off_plan[q]["committed"] += flt(r.budget_amount)
-		off_plan[q]["spent"] += spent.get(r.name, 0)
+		add(off_plan, r)
 
-	def fold(per_quarter):
-		periods = {}
-		for period, quarters in VIEWS[view]:
-			cell = {k: sum(per_quarter[q][k] for q in quarters) for k in ("planned", "committed", "spent")}
-			cell["remaining"] = cell["planned"] - cell["committed"]
-			cell["burn"] = round(100 * cell["spent"] / cell["planned"], 1) if cell["planned"] else None
-			periods[period] = cell
-		return periods
+	def planned_in(line, months):
+		"""What a line plans for these months, or None when it is phased more coarsely than that."""
+		if line is None:
+			return None
+		if line.get("phasing") == MONTHLY:
+			return sum(flt(line.get(m)) for m in months)
+		total = 0.0
+		for q, q_months in QUARTER_MONTHS.items():
+			inside = set(q_months) & set(months)
+			if inside and inside != set(q_months):
+				return None
+			if inside:
+				total += flt(line.get(q))
+		return total
 
-	lines, totals = [], empty()
+	def cell(planned, cells, months):
+		c = {"planned": planned, "committed": sum(cells[m]["committed"] for m in months), "spent": sum(cells[m]["spent"] for m in months)}
+		c["remaining"] = None if planned is None else planned - c["committed"]
+		c["burn"] = round(100 * c["spent"] / planned, 1) if planned else None
+		return c
+
+	periods = VIEWS[view]
+	lines, totals_planned, unphased = [], {p: 0.0 for p, _m in periods}, 0
+	all_cells = empty()
 	for line in plan.lines:
-		per_quarter = by_key.get(line.line_key) or empty()
-		for q in QUARTERS:
-			per_quarter[q]["planned"] = flt(line.get(q))
-			for k in ("planned", "committed", "spent"):
-				totals[q][k] += per_quarter[q][k]
+		cells = by_key.get(line.line_key) or empty()
+		for m in MONTHS:
+			for k in ("committed", "spent"):
+				all_cells[m][k] += cells[m][k]
+		row_periods = {}
+		for period, months in periods:
+			planned = planned_in(line, months)
+			row_periods[period] = cell(planned, cells, months)
+			if planned is not None:
+				totals_planned[period] += planned
+		if view == "monthly" and line.get("phasing") != MONTHLY and flt(line.annual):
+			unphased += 1
 		lines.append({
-			"line": line.name, "line_key": line.line_key, "activity_title": line.activity_title,
-			"budget_line": line.budget_line, "funding_allocation": line.funding_allocation, "periods": fold(per_quarter),
+			"line": line.name, "line_key": line.line_key, "activity_title": line.activity_title, "phasing": line.get("phasing") or QUARTERLY,
+			"budget_line": line.budget_line, "funding_allocation": line.funding_allocation, "periods": row_periods,
 		})
-	for q in QUARTERS:
+	for m in MONTHS:
 		for k in ("committed", "spent"):
-			totals[q][k] += off_plan[q][k]
+			all_cells[m][k] += off_plan[m][k]
+	totals = {}
+	for period, months in periods:
+		t = cell(totals_planned[period], all_cells, months)
+		if unphased:
+			# Part of the period's money is planned by quarter and not in this figure: no remaining.
+			t["remaining"], t["burn"] = None, None
+		totals[period] = t
 	return {
 		"view": view,
-		"periods": [{"key": period, "label": period.upper() if period != "year" else _("Year"),
-		             "start": str(windows[int(quarters[0][1]) - 1][0]), "end": str(windows[int(quarters[-1][1]) - 1][1])}
-		            for period, quarters in VIEWS[view]],
+		"periods": [{"key": period, "label": _period_label(period, windows, months),
+		             "start": str(windows[MONTHS.index(months[0])][0]), "end": str(windows[MONTHS.index(months[-1])][1])}
+		            for period, months in periods],
 		"lines": lines,
-		"unplanned": {"count": len(unplanned), "periods": fold(off_plan)},
-		"totals": fold(totals),
+		"unplanned": {"count": len(unplanned), "periods": {p: cell(None, off_plan, months) for p, months in periods}},
+		"totals": totals,
+		"unphased": unphased,
 	}
+
+
+def _period_label(period, windows, months):
+	if period == "year":
+		return _("Year")
+	if period.startswith("m"):
+		return windows[MONTHS.index(months[0])][0].strftime("%b %Y")
+	return period.upper()
 
 
 def plan_lines(program: str, date=None) -> list[dict]:

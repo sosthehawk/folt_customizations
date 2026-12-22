@@ -97,6 +97,12 @@ table.folt-lines th {
   text-align: left;
 }
 
+/* A work plan line phased by month: its months on a quiet row under it, joined to it. */
+table.folt-lines tr.months td {
+  border-top: none;
+  padding-top: 0 !important;
+  font-size: 7.5pt;
+}
 table.folt-lines td.num,
 table.folt-lines th.num {
   text-align: right;

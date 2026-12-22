@@ -108,12 +108,21 @@
       "fieldtype": "Column Break"
     },
     {
+      "fieldname": "phasing",
+      "fieldtype": "Select",
+      "label": "Phasing",
+      "options": "Quarterly\nMonthly",
+      "default": "Quarterly",
+      "description": "Quarterly: enter the four quarters. Monthly: enter the twelve months of the fiscal year; each quarter is then its three months added up."
+    },
+    {
       "fieldname": "q1",
       "fieldtype": "Currency",
       "label": "Q1",
       "options": "currency",
       "in_list_view": 1,
-      "columns": 1
+      "columns": 1,
+      "read_only_depends_on": "eval:doc.phasing=='Monthly'"
     },
     {
       "fieldname": "q2",
@@ -121,7 +130,8 @@
       "label": "Q2",
       "options": "currency",
       "in_list_view": 1,
-      "columns": 1
+      "columns": 1,
+      "read_only_depends_on": "eval:doc.phasing=='Monthly'"
     },
     {
       "fieldname": "q3",
@@ -129,7 +139,8 @@
       "label": "Q3",
       "options": "currency",
       "in_list_view": 1,
-      "columns": 1
+      "columns": 1,
+      "read_only_depends_on": "eval:doc.phasing=='Monthly'"
     },
     {
       "fieldname": "q4",
@@ -137,7 +148,8 @@
       "label": "Q4",
       "options": "currency",
       "in_list_view": 1,
-      "columns": 1
+      "columns": 1,
+      "read_only_depends_on": "eval:doc.phasing=='Monthly'"
     },
     {
       "fieldname": "annual",
@@ -148,6 +160,97 @@
       "in_list_view": 1,
       "columns": 1,
       "description": "Q1 to Q4 added up."
+    },
+    {
+      "fieldname": "months_section",
+      "fieldtype": "Section Break",
+      "label": "Months",
+      "depends_on": "eval:doc.phasing=='Monthly'",
+      "description": "Months of the fiscal year: month 1 is its first month (July on FoLT's year)."
+    },
+    {
+      "fieldname": "m1",
+      "fieldtype": "Currency",
+      "label": "Month 1",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m2",
+      "fieldtype": "Currency",
+      "label": "Month 2",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m3",
+      "fieldtype": "Currency",
+      "label": "Month 3",
+      "options": "currency"
+    },
+    {
+      "fieldname": "months_column_4",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "m4",
+      "fieldtype": "Currency",
+      "label": "Month 4",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m5",
+      "fieldtype": "Currency",
+      "label": "Month 5",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m6",
+      "fieldtype": "Currency",
+      "label": "Month 6",
+      "options": "currency"
+    },
+    {
+      "fieldname": "months_column_7",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "m7",
+      "fieldtype": "Currency",
+      "label": "Month 7",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m8",
+      "fieldtype": "Currency",
+      "label": "Month 8",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m9",
+      "fieldtype": "Currency",
+      "label": "Month 9",
+      "options": "currency"
+    },
+    {
+      "fieldname": "months_column_10",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "m10",
+      "fieldtype": "Currency",
+      "label": "Month 10",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m11",
+      "fieldtype": "Currency",
+      "label": "Month 11",
+      "options": "currency"
+    },
+    {
+      "fieldname": "m12",
+      "fieldtype": "Currency",
+      "label": "Month 12",
+      "options": "currency"
     },
     {
       "fieldname": "notes_section",

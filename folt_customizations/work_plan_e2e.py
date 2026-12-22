@@ -332,7 +332,36 @@ def walk(m):
 	check("the semi-annual view folds Q1 and Q2 into H1", [p["key"] for p in half["periods"]] == ["h1", "h2"] and half["lines"][0]["periods"]["h1"]["planned"] == 300_000 and half["lines"][0]["periods"]["h1"]["committed"] == 150_000)
 	year = wp.budget_vs_actual(revised, "annual")
 	check("the annual view is the whole year", year["lines"][0]["periods"]["year"]["planned"] == 700_000 and year["periods"][0]["start"] == str(windows[0][0]))
-	expect_throw("an unknown view is refused", lambda: wp.budget_vs_actual(revised, "monthly"), contains=["quarterly"])
+	expect_throw("an unknown view is refused", lambda: wp.budget_vs_actual(revised, "weekly"), contains=["quarterly"])
+
+	print("\n--- by month ---")
+	month = wp.budget_vs_actual(revised, "monthly")
+	months = wp.month_windows(m.fy)
+	q2_month = next(f"m{n}" for n, (a, b) in enumerate(months, start=1) if a <= getdate(q2) <= b)
+	check("the monthly view has the fiscal year's twelve months, named by calendar month",
+	      [p["key"] for p in month["periods"]] == [f"m{n}" for n in range(1, 13)] and month["periods"][0]["label"] == months[0][0].strftime("%b %Y"), [p["label"] for p in month["periods"]][:3])
+	cellm = month["lines"][0]["periods"][q2_month]
+	check("a line planned by quarter has no planned figure for a month, but its commitments show in their month",
+	      cellm["planned"] is None and cellm["remaining"] is None and cellm["committed"] == 150_000, cellm)
+	check("the monthly view counts the lines planned by quarter, and leaves the total's remaining open",
+	      month["unphased"] == 2 and month["totals"][q2_month]["remaining"] is None, (month["unphased"], month["totals"][q2_month]))
+
+	monthly = draft(m, "Monthly phasing", [line(m, "Phased by month", m.meetings, (0, 0, 0, 0), phasing="Monthly", m1=10_000, m2=20_000, m3=30_000, m5=5_000)])
+	doc = frappe.get_doc(wp.DOCTYPE, monthly)
+	l0 = doc.lines[0]
+	check("a monthly line's quarters are its months added up", (l0.q1, l0.q2, l0.q3, l0.q4, l0.annual) == (60_000, 5_000, 0, 0, 65_000), (l0.q1, l0.q2, l0.annual))
+	check("and the plan's totals follow", doc.total_q1 == 60_000 and doc.total_h1 == 65_000 and doc.total_annual == 65_000)
+	expect_throw("a negative month is refused", lambda: edit(PLANNER, monthly, lambda d: d.lines[0].update({"m4": -1})), contains=["month 4"])
+	edit(PLANNER, monthly, lambda d: d.lines[0].update({"q1": 99_999}))
+	check("a quarter typed over a monthly line is put back to its months", frappe.get_doc(wp.DOCTYPE, monthly).lines[0].q1 == 60_000)
+	bym = wp.budget_vs_actual(frappe.get_doc(wp.DOCTYPE, monthly), "monthly")
+	check("a monthly line has its own figure in each month", bym["lines"][0]["periods"]["m2"]["planned"] == 20_000 and bym["lines"][0]["periods"]["m4"]["planned"] == 0 and bym["unphased"] == 0)
+	check("and adds up by quarter as before", wp.budget_vs_actual(frappe.get_doc(wp.DOCTYPE, monthly), "quarterly")["lines"][0]["periods"]["q1"]["planned"] == 60_000)
+	printed = frappe.get_print(wp.DOCTYPE, monthly, "FoLT Work Plan")
+	check("a monthly line prints its months under it", "By month" in printed and "20,000" in printed, len(printed))
+	edit(PLANNER, monthly, lambda d: d.lines[0].update({"phasing": "Quarterly"}))
+	back = frappe.get_doc(wp.DOCTYPE, monthly).lines[0]
+	check("switched back to quarters, a line keeps its quarters and drops its months", back.q1 == 60_000 and not any(back.get(f"m{n}") for n in range(1, 13)), (back.q1, back.m1))
 
 	print("\n--- my workspace ---")
 	soon = add_days(nowdate(), 10)

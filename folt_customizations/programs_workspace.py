@@ -168,10 +168,16 @@ def defaults(program, fiscal_year):
 		"company": company,
 		"currency": frappe.get_cached_value("Company", company, "default_currency") if company else None,
 		"quarters": _quarters(fiscal_year),
+		"months": _months(fiscal_year),
 		"allocations": [_plain(a) for a in wp.allocations(program, fiscal_year)],
 		"operative_plan": wp.operative_plan(program, fiscal_year),
 		"my_drafts": frappe.get_list(wp.DOCTYPE, filters={"program": program, "fiscal_year": fiscal_year, "planner": frappe.session.user, "workflow_state": wp.DRAFT}, pluck="name"),
 	}
+
+
+def _months(fiscal_year):
+	"""Months 1..12 of the fiscal year, labelled by their calendar month ("Jul 2026")."""
+	return [{"key": f"m{n}", "label": start.strftime("%b %Y"), "start": str(start), "end": str(end)} for n, (start, end) in enumerate(wp.month_windows(fiscal_year), start=1)]
 
 
 def _quarters(fiscal_year):
@@ -189,6 +195,7 @@ def record(doctype, name):
 	doc = frappe.get_doc(wp.DOCTYPE, name)
 	planned = wp._planned_by_allocation(doc)
 	view["quarters"] = _quarters(doc.fiscal_year)
+	view["months"] = _months(doc.fiscal_year)
 	view["allocations"] = [{**_plain(a), "planned": planned.get(a.name, 0.0), "left": flt(a.amount) - planned.get(a.name, 0.0)} for a in wp.allocations(doc.program, doc.fiscal_year)]
 	view["link_titles"] = link_titles(_doc_link_pairs(doc))
 	view["versions"] = _versions(doc)
@@ -245,7 +252,7 @@ def revise(name, note=None):
 
 @frappe.whitelist()
 def budget_vs_actual(name, view="quarterly"):
-	"""Planned, committed, spent and remaining for a plan, by quarter, half or year."""
+	"""Planned, committed, spent and remaining for a plan, by month, quarter, half or year."""
 	_only_readers()
 	doc = frappe.get_doc(wp.DOCTYPE, name)
 	doc.check_permission("read")

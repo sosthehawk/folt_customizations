@@ -72,6 +72,7 @@
       </tr>
     </thead>
     <tbody>
+      {%- set fy_start = frappe.db.get_value("Fiscal Year", doc.fiscal_year, "year_start_date") -%}
       {%- for allocation in groups %}
       {%- set rows = lines | selectattr("funding_allocation", "equalto", allocation) | list -%}
       {%- set held = frappe.db.get_value("FoLT Funding Allocation", allocation, "amount") if allocation else None -%}
@@ -97,6 +98,20 @@
         <td class="num">{{ num(row.q4) }}</td>
         <td class="num"><b>{{ num(row.annual) }}</b></td>
       </tr>
+      {%- if row.phasing == "Monthly" %}
+      {#- A line phased by month: its quarters above are its months added up; the months themselves, here. -#}
+      <tr class="months">
+        <td></td>
+        <td colspan="7" class="muted">
+          {{ _("By month") }}:
+          {%- set ns = namespace(first=True) -%}
+          {%- for n in range(1, 13) -%}
+            {%- set amount = row.get("m" ~ n) -%}
+            {%- if amount %}{% if not ns.first %} &middot;{% endif %} {{ frappe.utils.formatdate(frappe.utils.add_months(fy_start, n - 1), "MMM") }} {{ num(amount) }}{% set ns.first = False %}{% endif -%}
+          {%- endfor %}
+        </td>
+      </tr>
+      {%- endif %}
       {%- endfor %}
       {%- endfor %}
       <tr class="total">

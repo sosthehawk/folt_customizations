@@ -26,6 +26,8 @@
     { "fieldname": "donor", "fieldtype": "Link", "options": "FoLT Donor", "label": "Donor" },
     { "fieldname": "grant_project", "fieldtype": "Link", "options": "FoLT Grant Project", "label": "Grant / Project" },
     { "fieldname": "program", "fieldtype": "Link", "options": "FoLT Program", "label": "Programme", "description": "The programme this activity belongs to (Programs master data). Only active programmes are offered." },
+    { "fieldname": "work_plan_line", "fieldtype": "Data", "label": "Work plan activity", "description": "The activity on the programme's approved work plan this carries out. Picking it fills in the programme, activity, location, budget line and funding source, and the requisition is measured against what was planned for its quarter." },
+    { "fieldname": "work_plan", "fieldtype": "Link", "options": "FoLT Work Plan", "label": "Work plan", "read_only": 1 },
     { "fieldname": "activity_template", "fieldtype": "Link", "options": "FoLT Activity Template", "label": "Activity type", "description": "The standard activity this is an instance of, if there is one." },
     { "fieldname": "location", "fieldtype": "Link", "options": "FoLT Location", "label": "Location" },
     { "fieldname": "budget_classification", "fieldtype": "Link", "options": "FoLT Budget Line", "label": "Budget line (classified)", "description": "The budget line from Programs master data. The budget line above stays the text the requester typed." },

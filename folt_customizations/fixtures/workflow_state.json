@@ -223,5 +223,14 @@
   "name": "Cancelled",
   "style": "Inverse",
   "workflow_state_name": "Cancelled"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Workflow State",
+  "icon": "",
+  "modified": "2026-12-22 09:00:00.000000",
+  "name": "Superseded",
+  "style": "Inverse",
+  "workflow_state_name": "Superseded"
  }
 ]

@@ -130,6 +130,14 @@ PRINT_FORMATS = {
         "margins": 12.0,
         "set_as_default": True,
     },
+    # The programme's annual work plan and budget (ADR-010): activities by funding allocation and
+    # quarter, with the planner's and both heads' signatures.
+    "FoLT Work Plan": {
+        "doc_type": "FoLT Work Plan",
+        "template": "folt_work_plan",
+        "stylesheet": "folt_form",
+        "set_as_default": True,
+    },
     "FoLT Attendance Sheet": {
         "doc_type": "Activity Participant List",
         "template": "folt_attendance_sheet",

@@ -1,0 +1,173 @@
+{
+  "doctype": "DocType",
+  "name": "FoLT Work Plan Line",
+  "module": "Folt Customizations",
+  "custom": 0,
+  "istable": 1,
+  "editable_grid": 1,
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "fields": [
+    {
+      "fieldname": "activity_title",
+      "fieldtype": "Data",
+      "label": "Activity",
+      "reqd": 1,
+      "in_list_view": 1,
+      "columns": 3,
+      "description": "What will be done, in a few words. It becomes the requisition's activity title."
+    },
+    {
+      "fieldname": "activity_template",
+      "fieldtype": "Link",
+      "label": "Standard activity",
+      "options": "FoLT Activity Template",
+      "description": "Optional: the catalogue activity this is an instance of."
+    },
+    {
+      "fieldname": "location",
+      "fieldtype": "Link",
+      "label": "Location",
+      "options": "FoLT Location"
+    },
+    {
+      "fieldname": "responsible",
+      "fieldtype": "Link",
+      "label": "Responsible",
+      "options": "Employee"
+    },
+    {
+      "fieldname": "responsible_name",
+      "fieldtype": "Data",
+      "label": "Responsible name",
+      "fetch_from": "responsible.employee_name",
+      "read_only": 1
+    },
+    {
+      "fieldname": "results_column",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "objective",
+      "fieldtype": "Link",
+      "label": "Objective",
+      "options": "FoLT Objective"
+    },
+    {
+      "fieldname": "output",
+      "fieldtype": "Link",
+      "label": "Output",
+      "options": "FoLT Output"
+    },
+    {
+      "fieldname": "indicator",
+      "fieldtype": "Link",
+      "label": "Indicator",
+      "options": "FoLT Indicator"
+    },
+    {
+      "fieldname": "planned_start",
+      "fieldtype": "Date",
+      "label": "Planned start"
+    },
+    {
+      "fieldname": "planned_end",
+      "fieldtype": "Date",
+      "label": "Planned end"
+    },
+    {
+      "fieldname": "funding_section",
+      "fieldtype": "Section Break",
+      "label": "Funding"
+    },
+    {
+      "fieldname": "budget_line",
+      "fieldtype": "Link",
+      "label": "Budget line",
+      "options": "FoLT Budget Line",
+      "in_list_view": 1,
+      "columns": 2
+    },
+    {
+      "fieldname": "funding_allocation",
+      "fieldtype": "Link",
+      "label": "Funding allocation",
+      "options": "FoLT Funding Allocation",
+      "description": "The allocation this line spends, for the same programme and fiscal year."
+    },
+    {
+      "fieldname": "grant_project",
+      "fieldtype": "Link",
+      "label": "Funding source",
+      "options": "FoLT Grant Project",
+      "fetch_from": "funding_allocation.funding_source",
+      "read_only": 1
+    },
+    {
+      "fieldname": "quarters_column",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "q1",
+      "fieldtype": "Currency",
+      "label": "Q1",
+      "options": "currency",
+      "in_list_view": 1,
+      "columns": 1
+    },
+    {
+      "fieldname": "q2",
+      "fieldtype": "Currency",
+      "label": "Q2",
+      "options": "currency",
+      "in_list_view": 1,
+      "columns": 1
+    },
+    {
+      "fieldname": "q3",
+      "fieldtype": "Currency",
+      "label": "Q3",
+      "options": "currency",
+      "in_list_view": 1,
+      "columns": 1
+    },
+    {
+      "fieldname": "q4",
+      "fieldtype": "Currency",
+      "label": "Q4",
+      "options": "currency",
+      "in_list_view": 1,
+      "columns": 1
+    },
+    {
+      "fieldname": "annual",
+      "fieldtype": "Currency",
+      "label": "Year",
+      "options": "currency",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 1,
+      "description": "Q1 to Q4 added up."
+    },
+    {
+      "fieldname": "notes_section",
+      "fieldtype": "Section Break",
+      "collapsible": 1,
+      "label": "Notes"
+    },
+    {
+      "fieldname": "notes",
+      "fieldtype": "Small Text",
+      "label": "Notes"
+    },
+    {
+      "fieldname": "line_key",
+      "fieldtype": "Data",
+      "label": "Line key",
+      "read_only": 1,
+      "hidden": 1,
+      "description": "Stays the same through revisions, so a requisition raised against this activity in an earlier version still counts against it."
+    }
+  ],
+  "permissions": []
+}

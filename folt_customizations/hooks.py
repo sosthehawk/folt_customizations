@@ -325,8 +325,14 @@ doc_events = {
         "validate": "folt_customizations.supplier.validate",
     },
     # A Programs master record newly named on a requisition must be an approved, active one.
+    # A picked work plan activity fills the requisition in, and an overrun of the plan is warned
+    # about, never refused (ADR-010, work_plan.py).
     "Activity Requisition": {
-        "validate": "folt_customizations.masterdata.check_master_links",
+        "validate": [
+            "folt_customizations.work_plan.link_requisition",
+            "folt_customizations.masterdata.check_master_links",
+            "folt_customizations.work_plan.check_requisition",
+        ],
     },
     # `All Departments`, the root of the Department tree, cannot be saved at all in stock
     # erpnext: `company` is mandatory and the root's is NULL by design, and erpnext's own
@@ -493,9 +499,12 @@ scheduler_events = {
 # salary_slip_access.py.
 permission_query_conditions = {
     "Salary Slip": "folt_customizations.salary_slip_access.salary_slip_query",
+    # A work plan is its planner's until submitted (ADR-010). See work_plan_access.py.
+    "FoLT Work Plan": "folt_customizations.work_plan_access.work_plan_query",
 }
 has_permission = {
     "Salary Slip": "folt_customizations.salary_slip_access.salary_slip_permission",
+    "FoLT Work Plan": "folt_customizations.work_plan_access.work_plan_permission",
 }
 
 # ERPNext mails a Request for Quotation to its suppliers as the bare `Message for Supplier`
@@ -585,6 +594,8 @@ FOLT_WORKFLOWS = [
     "FoLT Payment Entry Approval",
     "FoLT Purchase Invoice Approval",
     "FoLT Purchase Requisition Approval",
+    # The programme's annual work plan and budget (ADR-010, work_plan.py).
+    "FoLT Work Plan Approval",
 ]
 
 # Workflow State / Action masters referenced by the workflows above. ERPNext 16 validates
@@ -602,6 +613,8 @@ FOLT_WORKFLOW_STATES = [
     "Disbursed", "Overdue", "Accounted", "Closed", "Settled",
     # The ledger vouchers' approval (finance_approvals.py) ends in Cancelled.
     "Cancelled",
+    # An approved work plan replaced by an approved revision (work_plan.supersede_previous).
+    "Superseded",
 ]
 FOLT_WORKFLOW_ACTIONS = [
     "Submit for Review", "Approve", "Reject", "Send to Committee",

@@ -89,6 +89,7 @@ _REQUISITION = (
 	"donor",
 	"grant_project",
 	"program",
+	"work_plan_line",
 	"activity_template",
 	"location",
 	"budget_classification",
@@ -364,6 +365,7 @@ SUMMARY: dict[str, list[tuple]] = {
 	"Activity Requisition": [
 		("Activity", ["activity_program", "requested_by", "activity_date", "activity_end_date", "venue"]),
 		("Funding", ["company", "budget_amount", "budget_line", "project", "cost_center", "donor", "grant_project"]),
+		("Work plan", ["program", "work_plan", "work_plan_line"]),
 		("Cash float", ["float_required", "float_holder", "float_amount"]),
 		("Concept note", ["description"]),
 	],

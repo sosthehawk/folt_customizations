@@ -1,0 +1,140 @@
+{#-
+  FoLT Work Plan -- a programme's annual work plan and budget (ADR-010), as the heads sign it.
+
+  The sheet a funder or a board asks for: every planned activity with its budget line and what it
+  costs in each quarter of the fiscal year, grouped by the funding allocation that pays for it, each
+  group set against what the allocation holds. Halves and the year are totals, as on the screen:
+  money is planned by quarter only. Signed by the planner and both heads.
+
+  Coded masters (budget lines, allocations) are named by code, so each is shown by its title.
+-#}
+{%- from "folt_customizations/print_format_templates/_signoff.html" import signoff -%}
+{%- set currency = doc.currency -%}
+{#- Figures without the currency sign, which the heading carries once; whole shillings without ".00". -#}
+{%- macro num(v) -%}{{ frappe.utils.fmt_money(v, precision=0 if v == (v | int) else 2) if v else "&mdash;" }}{%- endmacro -%}
+{%- macro title_of(doctype, name) -%}
+{%- if name -%}{{ frappe.db.get_value(doctype, name, frappe.get_meta(doctype).title_field) or name }}{%- endif -%}
+{%- endmacro -%}
+{%- set fy = frappe.db.get_value("Fiscal Year", doc.fiscal_year, ["year_start_date", "year_end_date"], as_dict=True) -%}
+{%- set planner = doc.planner_name or doc.planner -%}
+{%- set lines = doc.lines or [] -%}
+{%- set groups = lines | map(attribute="funding_allocation") | unique | list -%}
+
+{% include "folt_customizations/print_format_templates/_page_frame.html" %}
+
+<div class="folt-form">
+
+  <div class="folt-title">{{ _("Annual Work Plan and Budget") }}</div>
+  <div class="folt-subtitle">
+    {{ doc.name }} &middot; {{ _("Fiscal year") }} {{ doc.fiscal_year }}
+    {%- if doc.revision_no and doc.revision_no > 1 %} &middot; {{ _("Revision") }} {{ doc.revision_no }}{% endif %}
+  </div>
+  <hr class="folt-rule">
+
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("Plan") }}</td>
+      <td class="value" colspan="3"><b>{{ doc.plan_title }}</b></td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Programme") }}</td>
+      <td class="value">{{ title_of("FoLT Program", doc.program) }}</td>
+      <td class="label">{{ _("Year") }}</td>
+      <td class="value">
+        {%- if fy %}{{ frappe.utils.formatdate(fy.year_start_date, "d MMM yyyy") }} {{ _("to") }} {{ frappe.utils.formatdate(fy.year_end_date, "d MMM yyyy") }}{% else %}{{ doc.fiscal_year }}{% endif -%}
+      </td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Prepared By") }}</td>
+      <td class="value">{{ planner }}</td>
+      <td class="label">{{ _("Replaces") }}</td>
+      <td class="value">{{ doc.revision_of or "&mdash;" }}</td>
+    </tr>
+    {%- if doc.revision_note %}
+    <tr>
+      <td class="label">{{ _("Why revised") }}</td>
+      <td class="value" colspan="3">{{ doc.revision_note }}</td>
+    </tr>
+    {%- endif %}
+  </table>
+
+  <table class="folt-lines">
+    <thead>
+      <tr>
+        <th class="mid" style="width: 4%;">{{ _("#") }}</th>
+        <th style="width: 30%;">{{ _("Activity") }}</th>
+        <th style="width: 18%;">{{ _("Budget line") }}</th>
+        <th class="num" style="width: 9%;">{{ _("Q1") }}</th>
+        <th class="num" style="width: 9%;">{{ _("Q2") }}</th>
+        <th class="num" style="width: 9%;">{{ _("Q3") }}</th>
+        <th class="num" style="width: 9%;">{{ _("Q4") }}</th>
+        <th class="num" style="width: 12%;">{{ _("Year") }}{% if currency %} ({{ currency }}){% endif %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {%- for allocation in groups %}
+      {%- set rows = lines | selectattr("funding_allocation", "equalto", allocation) | list -%}
+      {%- set held = frappe.db.get_value("FoLT Funding Allocation", allocation, "amount") if allocation else None -%}
+      {%- set planned = rows | sum(attribute="annual") -%}
+      <tr class="total">
+        <td colspan="7">
+          {%- if allocation %}{{ title_of("FoLT Funding Allocation", allocation) }}{% else %}{{ _("No funding allocation yet") }}{% endif -%}
+          {%- if held %} <span class="muted">&middot; {{ _("holds") }} {{ num(held) }}{% if planned > held %}, {{ _("over by") }} {{ num(planned - held) }}{% endif %}</span>{% endif -%}
+        </td>
+        <td class="num">{{ num(planned) }}</td>
+      </tr>
+      {%- for row in rows %}
+      <tr>
+        <td class="mid">{{ row.idx }}</td>
+        <td>
+          {{ row.activity_title }}
+          {%- if row.planned_start %}<br><span class="muted">{{ frappe.utils.formatdate(row.planned_start, "d MMM") }}{% if row.planned_end and row.planned_end != row.planned_start %} &ndash; {{ frappe.utils.formatdate(row.planned_end, "d MMM") }}{% endif %}{% if row.location %} &middot; {{ title_of("FoLT Location", row.location) }}{% endif %}</span>{% endif -%}
+        </td>
+        <td>{{ title_of("FoLT Budget Line", row.budget_line) or "&mdash;" }}</td>
+        <td class="num">{{ num(row.q1) }}</td>
+        <td class="num">{{ num(row.q2) }}</td>
+        <td class="num">{{ num(row.q3) }}</td>
+        <td class="num">{{ num(row.q4) }}</td>
+        <td class="num"><b>{{ num(row.annual) }}</b></td>
+      </tr>
+      {%- endfor %}
+      {%- endfor %}
+      <tr class="total">
+        <td colspan="3" class="num">{{ _("Total") }} &middot; {{ lines | length }} {{ _("activities") }}</td>
+        <td class="num">{{ num(doc.total_q1) }}</td>
+        <td class="num">{{ num(doc.total_q2) }}</td>
+        <td class="num">{{ num(doc.total_q3) }}</td>
+        <td class="num">{{ num(doc.total_q4) }}</td>
+        <td class="num">{{ num(doc.total_annual) }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("First half") }}</td>
+      <td class="value">{{ num(doc.total_h1) }}</td>
+      <td class="label">{{ _("Second half") }}</td>
+      <td class="value">{{ num(doc.total_h2) }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Funding available") }}</td>
+      <td class="value">{{ num(doc.envelope) }}</td>
+      <td class="label">{{ _("Not yet planned") }}</td>
+      <td class="value">{{ num(doc.unallocated) }}</td>
+    </tr>
+  </table>
+
+  <div class="folt-state">
+    {{ _("Status") }}: <span class="pill">{{ _(doc.workflow_state) if doc.workflow_state else _("Draft") }}</span>
+  </div>
+
+  <table class="folt-signoff">
+    <tr>
+      {{ signoff(doc, "Prepared By", planner or "", ["Submit for Review"]) }}
+      {{ signoff(doc, "Approved for Programs", _("Head of Programs"), ["Approve"], "Pending Head of Programs") }}
+      {{ signoff(doc, "Approved for Finance", _("Head of Finance"), ["Approve"], "Pending Head of Finance") }}
+    </tr>
+  </table>
+
+</div>

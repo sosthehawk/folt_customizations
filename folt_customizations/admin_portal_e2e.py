@@ -472,6 +472,39 @@ def _run_phase4():
 	check("password never in the audit", not frappe.db.exists("Activity Log", {"content": ["like", "%s3cret-E2E%"]}))
 	check("test through an account that does not send refused", refused(ap.send_test_email("E2E Account"), "invalid_setting"))
 
+	print("\n— receiving (IMAP)")
+	imap = {"enable_incoming": 1, "use_imap": 1, "email_server": "imap.example.invalid", "incoming_port": "993", "use_ssl": 1}
+	# The real path: with a password set, Frappe logs in to the IMAP server on save. Nothing answers
+	# at .invalid, so the save is refused with Frappe's own words and the account stays as it was.
+	check("an unreachable IMAP server refuses the save", thrown(lambda: ap.save_email_account(imap, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])) not in (None, "PermissionError"))
+	check("...and nothing was saved", not frappe.db.get_value("Email Account", "E2E Account", "enable_incoming"))
+	frappe.local.message_log = []  # that refusal is Frappe's throw (a 422 through the edge), not an edge answer
+	check("a bad sync option refused", refused(ap.save_email_account({"email_sync_option": "SOME"}, "E2E Account"), "invalid_setting"))
+	check("a bad initial sync count refused", refused(ap.save_email_account({"initial_sync_count": "7"}, "E2E Account"), "invalid_setting"))
+	check("a folder listed twice refused", refused(ap.save_email_account({}, "E2E Account", imap_folders=[{"folder_name": "INBOX"}, {"folder_name": "inbox"}]), "invalid_setting"))
+	check("a folder with no name refused", refused(ap.save_email_account({}, "E2E Account", imap_folders=[{"folder_name": " "}]), "invalid_setting"))
+	check("mail into a doctype that takes none refused", refused(ap.save_email_account({}, "E2E Account", imap_folders=[{"folder_name": "INBOX", "append_to": "User"}]), "invalid_setting"))
+	# The settings themselves, with Frappe's connection test off (frappe.in_test skips only that).
+	real_in_test = frappe.in_test
+	frappe.in_test = True
+	try:
+		r = ap.save_email_account({**imap, "email_sync_option": "ALL", "initial_sync_count": "100", "attachment_limit": 10}, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])
+		acc = next(a for a in r["email_accounts"] if a["name"] == "E2E Account")
+		check("IMAP settings saved and read back", acc["enable_incoming"] and acc["use_imap"] and acc["email_server"] == "imap.example.invalid" and acc["incoming_port"] == "993" and acc["use_ssl"] and acc["email_sync_option"] == "ALL" and acc["initial_sync_count"] == "100" and acc["attachment_limit"] == 10, acc)
+		check("folders read back", acc["imap_folders"] == [{"folder_name": "INBOX", "append_to": None}], acc["imap_folders"])
+		check("receiving status fields present", acc["failed_pulls"] == 0 and "last_received" in acc and isinstance(r["mail_append_to"], list))
+		frappe.db.set_value("IMAP Folder", {"parent": "E2E Account", "folder_name": "INBOX"}, "uidnext", "4242", update_modified=False)
+		modified = frappe.db.get_value("Email Account", "E2E Account", "modified")
+		target = (r["mail_append_to"] or [None])[0]
+		r = ap.save_email_account({}, "E2E Account", modified=frappe.utils.cstr(modified), imap_folders=[{"folder_name": "INBOX"}, {"folder_name": "Archive", "append_to": target}])
+		acc = next(a for a in r["email_accounts"] if a["name"] == "E2E Account")
+		check("a folder added", [f["folder_name"] for f in acc["imap_folders"]] == ["INBOX", "Archive"] and acc["imap_folders"][1]["append_to"] == target, acc["imap_folders"])
+		check("a kept folder keeps its sync position", frappe.db.get_value("IMAP Folder", {"parent": "E2E Account", "folder_name": "INBOX"}, "uidnext") == "4242")
+		r = ap.save_email_account({"email_account_name": "E2E Inbox", "email_id": "e2e-inbox@folt.test", **imap}, password="s3cret-E2E")
+		check("a new IMAP account gets INBOX by default", next(a for a in r["email_accounts"] if a["name"] == "E2E Inbox")["imap_folders"] == [{"folder_name": "INBOX", "append_to": None}])
+	finally:
+		frappe.in_test = real_in_test
+
 	print("\n— templates and notifications")
 	r = ap.save_email_template({"name": "E2E Template", "subject": "Hello {{ doc.name }}", "response": "<p>Hi</p>"})
 	check("template created", any(t["name"] == "E2E Template" for t in r["templates"]))

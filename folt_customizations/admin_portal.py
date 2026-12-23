@@ -1823,12 +1823,22 @@ EMAIL_ACCOUNT_FIELDS = (
 	"use_tls", "use_ssl_for_outgoing", "no_smtp_authentication", "login_id_is_different", "login_id",
 	"always_use_account_email_id_as_sender", "always_use_account_name_as_sender_name", "send_unsubscribe_message",
 	"track_email_status", "add_signature", "signature", "footer",
+	# Incoming (IMAP, or POP3 when use_imap is off). Frappe pulls every few minutes (scheduler).
+	"enable_incoming", "use_imap", "email_server", "incoming_port", "use_ssl", "use_starttls", "validate_ssl_certificate",
+	"default_incoming", "email_sync_option", "initial_sync_count", "attachment_limit", "append_to", "create_contact",
+	"enable_automatic_linking",
 )
 EMAIL_ACCOUNT_CHECKS = {
 	"enable_outgoing", "default_outgoing", "use_tls", "use_ssl_for_outgoing", "no_smtp_authentication", "login_id_is_different",
 	"always_use_account_email_id_as_sender", "always_use_account_name_as_sender_name", "send_unsubscribe_message",
 	"track_email_status", "add_signature",
+	"enable_incoming", "use_imap", "use_ssl", "use_starttls", "validate_ssl_certificate", "default_incoming", "create_contact",
+	"enable_automatic_linking",
 }
+EMAIL_ACCOUNT_INTS = {"attachment_limit"}
+# Frappe's Select options (email_account.json): refused here by name rather than thrown by Frappe.
+EMAIL_ACCOUNT_SELECTS = {"email_sync_option": ("ALL", "UNSEEN"), "initial_sync_count": ("100", "250", "500")}
+MAX_IMAP_FOLDERS = 20
 TEMPLATE_FIELDS = ("subject", "use_html", "response", "response_html", "reference_doctype")
 NOTIFICATION_FIELDS = ("enabled", "subject", "message", "message_type", "condition", "channel", "document_type", "event", "days_in_advance", "date_changed", "value_changed", "send_system_notification")
 NOTIFICATION_CHANNELS = ("Email", "System Notification", "SMS")
@@ -1845,13 +1855,51 @@ def _secret_param(row):
 def _email_account_view(a):
 	from frappe.utils.password import get_decrypted_password
 
+	def value(f):
+		if f in EMAIL_ACCOUNT_CHECKS:
+			return bool(a.get(f))
+		if f in EMAIL_ACCOUNT_INTS:
+			return cint(a.get(f)) or None
+		return cstr(a.get(f)) or None
+
+	last = frappe.db.get_value("Communication", {"email_account": a.name, "sent_or_received": "Received"}, "creation", order_by="creation desc")
 	return {
 		"name": a.name,
-		**{f: (bool(a.get(f)) if f in EMAIL_ACCOUNT_CHECKS else (a.get(f) or None)) for f in EMAIL_ACCOUNT_FIELDS},
-		"enable_incoming": bool(a.enable_incoming),
+		**{f: value(f) for f in EMAIL_ACCOUNT_FIELDS},
+		"imap_folders": [{"folder_name": r.folder_name, "append_to": r.append_to or None} for r in a.imap_folder],
 		"password_set": bool(get_decrypted_password("Email Account", a.name, "password", raise_exception=False)),
+		# Incoming health: Frappe counts failed pulls and turns incoming off after a run of them.
+		"failed_pulls": cint(a.no_failed),
+		"last_received": cstr(last) if last else None,
 		"modified": cstr(a.modified),
 	}
+
+
+def _append_to_doctypes():
+	"""The doctypes received mail may become (Frappe's own list: doctypes with email_append_to)."""
+	from frappe.email.doctype.email_account.email_account import get_append_to
+
+	return sorted({d[0] for d in get_append_to()})
+
+
+def _imap_folders(rows):
+	"""Validate [{folder_name, append_to}]; returns (rows, refusal message)."""
+	if not isinstance(rows, list) or len(rows) > MAX_IMAP_FOLDERS:
+		return None, _("Folders are a list of at most {0}.").format(MAX_IMAP_FOLDERS)
+	allowed, out, seen = set(_append_to_doctypes()), [], set()
+	for row in rows:
+		row = row if isinstance(row, dict) else {}
+		folder = cstr(row.get("folder_name")).strip()
+		append_to = cstr(row.get("append_to")).strip() or None
+		if not folder or len(folder) > 140:
+			return None, _("Each folder needs a name (at most 140 characters), e.g. INBOX.")
+		if folder.lower() in seen:
+			return None, _("The folder {0} is listed twice.").format(folder)
+		if append_to and append_to not in allowed:
+			return None, _("Mail can only become one of: {0}.").format(", ".join(sorted(allowed)) or _("nothing yet"))
+		seen.add(folder.lower())
+		out.append({"folder_name": folder, "append_to": append_to})
+	return out, None
 
 
 def _communications():
@@ -1909,6 +1957,7 @@ def _communications():
 	]
 	return {
 		"email_accounts": accounts,
+		"mail_append_to": _append_to_doctypes(),
 		"queue": {"counts": {k: cint(v) for k, v in counts.items()}, "recent": recent},
 		"templates": templates,
 		"notifications": notifications,
@@ -1935,14 +1984,31 @@ def communications():
 
 
 @frappe.whitelist(methods=["POST"])
-def save_email_account(values, name=None, password=None, modified=None):
-	"""Create or change an outgoing e-mail account. The password is write-only: sent only to set
-	or change it, never returned. Frappe checks the SMTP connection itself when the account sends."""
+def save_email_account(values, name=None, password=None, modified=None, imap_folders=None):
+	"""Create or change an e-mail account: sending (SMTP), receiving (IMAP or POP3), or both. The
+	password is write-only: sent only to set or change it, never returned.
+
+	Saving with a password checks the connections Frappe's own validate checks: the SMTP login when
+	sending is on, and the IMAP/POP3 login (and, for IMAP, that every folder exists) when receiving
+	is on. A failure comes back as the mail server's words (a 422), and nothing is saved.
+
+	`imap_folders` ([{folder_name, append_to}]) replaces the account's IMAP folders when given. A
+	folder that stays keeps its sync position (uidvalidity/uidnext), so mail is not fetched twice."""
 	_only()
 	values = _json(values, {}) or {}
 	extra = sorted(set(values) - set(EMAIL_ACCOUNT_FIELDS))
 	if extra:
 		return _refuse("field_not_allowed", _("These cannot be set here: {0}.").format(", ".join(extra)))
+	for f, options in EMAIL_ACCOUNT_SELECTS.items():
+		if f in values and values[f] not in (None, "") and cstr(values[f]) not in options:
+			return _refuse("invalid_setting", _("{0} is one of {1}.").format(f, ", ".join(options)))
+	if cstr(values.get("append_to")).strip() and cstr(values["append_to"]).strip() not in _append_to_doctypes():
+		return _refuse("invalid_setting", _("Mail can only become one of: {0}.").format(", ".join(_append_to_doctypes())))
+	folders = None
+	if imap_folders is not None:
+		folders, problem = _imap_folders(_json(imap_folders, None))
+		if problem:
+			return _refuse("invalid_setting", problem)
 	if name:
 		if not frappe.db.exists("Email Account", name):
 			return _refuse("not_found", _("There is no e-mail account {0}.").format(name))
@@ -1960,13 +2026,29 @@ def save_email_account(values, name=None, password=None, modified=None):
 		doc = frappe.new_doc("Email Account")
 		before = {}
 	for f, v in values.items():
-		doc.set(f, (1 if v else 0) if f in EMAIL_ACCOUNT_CHECKS else (cstr(v).strip() if v is not None else None))
+		if f in EMAIL_ACCOUNT_CHECKS:
+			doc.set(f, 1 if v else 0)
+		elif f in EMAIL_ACCOUNT_INTS:
+			doc.set(f, cint(v) if v not in (None, "") else None)
+		else:
+			doc.set(f, cstr(v).strip() if v is not None else None)
+	if folders is not None:
+		kept = {cstr(r.folder_name).strip().lower(): r for r in doc.imap_folder}
+		before["imap_folders"] = [r.folder_name for r in doc.imap_folder]
+		doc.set("imap_folder", [])
+		for row in folders:
+			old = kept.get(row["folder_name"].lower())
+			doc.append("imap_folder", {**row, "uidvalidity": old.uidvalidity if old else None, "uidnext": old.uidnext if old else None})
+	elif doc.is_new() and cint(doc.enable_incoming) and cint(doc.use_imap) and not doc.imap_folder:
+		doc.append("imap_folder", {"folder_name": "INBOX"})  # Frappe insists on one; INBOX is every server's
 	if password:
 		doc.password = password
 		doc.awaiting_password = 0
 	doc.flags.ignore_permissions = True
 	doc.save()
 	after = {f: doc.get(f) for f in values}
+	if folders is not None:
+		after["imap_folders"] = [r.folder_name for r in doc.imap_folder]
 	if password:
 		before["password"], after["password"] = "old", "new"  # masked by _record
 	_record("e-mail account saved", "Email Account", doc.name, before, after)

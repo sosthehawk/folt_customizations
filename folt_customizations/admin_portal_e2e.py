@@ -471,6 +471,13 @@ def _run_phase4():
 	check("account edited, password kept", next(a for a in r["email_accounts"] if a["name"] == "E2E Account")["password_set"])
 	check("password never in the audit", not frappe.db.exists("Activity Log", {"content": ["like", "%s3cret-E2E%"]}))
 	check("test through an account that does not send refused", refused(ap.send_test_email("E2E Account"), "invalid_setting"))
+	check("a test to something that is not an address refused", refused(ap.send_test_email(None, "not an address"), "invalid_setting"))
+	check("a test to two addresses refused", refused(ap.send_test_email(None, "a@folt.test, b@folt.test"), "invalid_setting"))
+	r = ap.send_test_email(None, "  someone.else@folt.test ")
+	check("a test goes to the address entered", r.get("sent_to") == "someone.else@folt.test", r)
+	check("...and the audit names it", frappe.db.exists("Activity Log", {"subject": ["like", "%test e-mail sent%"], "content": ["like", "%someone.else@folt.test%"]}))
+	r = ap.send_test_email()
+	check("without an address the test goes to the person asking", r.get("sent_to") == frappe.db.get_value("User", frappe.session.user, "email") or refused(r, "no_email"), r)
 
 	print("\n— receiving (IMAP)")
 	imap = {"enable_incoming": 1, "use_imap": 1, "email_server": "imap.example.invalid", "incoming_port": "993", "use_ssl": 1}

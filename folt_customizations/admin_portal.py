@@ -2159,9 +2159,10 @@ def save_email_account(values, name=None, password=None, modified=None, imap_fol
 
 
 @frappe.whitelist(methods=["POST"])
-def send_test_email(account=None):
-	"""Send a test e-mail to the person asking, now, through `account` (or the default outgoing
-	account). A failure comes back as the mail server's words, so the settings can be put right."""
+def send_test_email(account=None, to=None):
+	"""Send a test e-mail now, through `account` (or the default outgoing account), to `to` -- one
+	address -- or, without it, to the person asking. A failure comes back as the mail server's
+	words, so the settings can be put right."""
 	_only()
 	sender = None
 	if account:
@@ -2171,9 +2172,23 @@ def send_test_email(account=None):
 		if not row.enable_outgoing:
 			return _refuse("invalid_setting", _("{0} does not send e-mail; switch sending on first.").format(account))
 		sender = row.email_id
-	to = frappe.db.get_value("User", frappe.session.user, "email")
+	to = cstr(to).strip()
+	if to:
+		# validate_email_address takes a comma-separated list; a test goes to one address.
+		if len(to) > 140 or re.search(r"[\s,;]", to) or validate_email_address(to, throw=False) != to:
+			return _refuse("invalid_setting", _("{0} is not one e-mail address.").format(to))
+	else:
+		to = frappe.db.get_value("User", frappe.session.user, "email")
 	if not to:
-		return _refuse("no_email", _("You have no e-mail address to send the test to."))
+		return _refuse("no_email", _("You have no e-mail address to send the test to. Enter one."))
+	# Sending "now" outside validation waits up to 2 minutes on a port that never answers: try the
+	# server quickly first, and say which setting is wrong.
+	name = account or frappe.db.get_value("Email Account", {"default_outgoing": 1, "enable_outgoing": 1}, "name")
+	if name and not frappe.in_test:
+		a = frappe.db.get_value("Email Account", name, ["smtp_server", "smtp_port", "use_ssl_for_outgoing"], as_dict=True)
+		problem = a and a.smtp_server and _mail_probe("smtp", a.smtp_server, a.smtp_port, cint(a.use_ssl_for_outgoing))
+		if problem:
+			return _refuse("send_failed", _("The test e-mail was not sent: {0}").format(problem))
 	try:
 		frappe.sendmail(
 			recipients=[to],
@@ -2185,7 +2200,7 @@ def send_test_email(account=None):
 	except Exception as e:  # noqa: BLE001 -- the mail server's refusal is the answer here
 		frappe.clear_messages()
 		return _refuse("send_failed", _("The test e-mail was not sent: {0}").format(cstr(e)[:300]))
-	_record("test e-mail sent", "Email Account", account) if account else _record("test e-mail sent")
+	_record("test e-mail sent", "Email Account" if account else None, account, None, {"to": to})
 	return {"sent_to": to, "account": account}
 
 

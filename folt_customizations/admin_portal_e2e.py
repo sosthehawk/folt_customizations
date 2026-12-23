@@ -479,9 +479,28 @@ def _run_phase4():
 	r = ap.save_email_account(imap, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])
 	check("an IMAP server DNS does not know is refused in plain words", refused(r, "invalid_setting") and "could not be found" in r.get("message", ""), r)
 	check("...and nothing was saved", not frappe.db.get_value("Email Account", "E2E Account", "enable_incoming"))
-	# A host that resolves but does not answer IMAP: Frappe's own sign-in fails, thrown as a 422.
-	check("a server that does not answer IMAP refuses the save", thrown(lambda: ap.save_email_account({**imap, "email_server": "localhost", "incoming_port": "1"}, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])) not in (None, "PermissionError"))
-	frappe.local.message_log = []  # that refusal is Frappe's throw (a 422 through the edge), not an edge answer
+	r = ap.save_email_account({**imap, "email_server": "localhost", "incoming_port": "1"}, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])
+	check("a port nothing listens on is refused in plain words", refused(r, "invalid_setting") and "Nothing answers on port 1" in r.get("message", ""), r)
+	# A server that accepts and then says nothing: plain SMTP to an SSL port. Frappe would wait 15 s
+	# (2 min outside validation) and the request time out; the probe says which switch is wrong.
+	import socket
+	import threading
+
+	silent = socket.socket()
+	silent.bind(("127.0.0.1", 0))
+	silent.listen(4)
+	held = []
+	threading.Thread(target=lambda: [held.append(silent.accept()) for _ in range(4)], daemon=True).start()
+	real_timeout, ap.MAIL_PROBE_TIMEOUT = ap.MAIL_PROBE_TIMEOUT, 1
+	try:
+		port = silent.getsockname()[1]
+		problem = ap._mail_probe("smtp", "127.0.0.1", port, False)
+		check("a server that never greets is reported, not waited on", problem and "did not answer within 1 seconds" in problem, problem)
+	finally:
+		ap.MAIL_PROBE_TIMEOUT = real_timeout
+		silent.close()
+		for c, _a in held:
+			c.close()
 
 	print("\n— mail server names as people paste them")
 	check("host:port with a different port box refused", refused(ap.save_email_account({"smtp_server": "smtp.gmail.com:465", "smtp_port": "587"}, "E2E Account"), "invalid_setting"))

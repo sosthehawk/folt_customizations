@@ -1867,15 +1867,61 @@ def _mail_host(values, field):
 	return None
 
 
-def _mail_host_unknown(host):
-	"""True when DNS has no such host (the "[Errno -2] Name or service not known" case)."""
-	import socket
+MAIL_PROBE_TIMEOUT = 8  # seconds; Frappe's own checks allow 15 (SMTP) and 30 (IMAP)
 
+
+def _mail_probe(kind, host, port, ssl_on, starttls=False):
+	"""Open (and close) a connection to a mail server the way Frappe will, quickly, and say in
+	plain words what is wrong -- or None when it answers. kind: smtp, imap or pop3.
+
+	Frappe's own check would wait up to 2 minutes on a port that never answers (plain SMTP to 465
+	waits for an SSL hello that never comes), and its message quotes the socket error."""
+	import imaplib
+	import poplib
+	import smtplib
+	import socket
+	import ssl
+
+	defaults = {"smtp": (465, 587), "imap": (993, 143), "pop3": (995, 110)}[kind]
+	port = cint(port) or (defaults[0] if ssl_on else defaults[1])
+	opener = {
+		"smtp": smtplib.SMTP_SSL if ssl_on else smtplib.SMTP,
+		"imap": imaplib.IMAP4_SSL if ssl_on else imaplib.IMAP4,
+		"pop3": poplib.POP3_SSL if ssl_on else poplib.POP3,
+	}[kind]
+	where = f"{host}:{port}"
 	try:
-		socket.getaddrinfo(host, None)
-		return False
+		conn = opener(host, port, timeout=MAIL_PROBE_TIMEOUT)
 	except socket.gaierror:
-		return True
+		return _("The mail server {0} could not be found. Check the spelling with your e-mail provider (for Gmail it is {1}).").format(
+			host, {"smtp": "smtp.gmail.com", "imap": "imap.gmail.com", "pop3": "pop.gmail.com"}[kind]
+		)
+	except ConnectionRefusedError:
+		return _("Nothing answers on port {0} at {1}. Check the port with your e-mail provider.").format(port, host)
+	except ssl.SSLError:
+		return _("{0} does not use SSL on port {1}. Turn Use SSL off{2}, or use the provider's SSL port ({3}).").format(
+			host, port, _(" and Use STARTTLS on") if kind != "pop3" else "", defaults[0]
+		)
+	except (TimeoutError, socket.timeout, smtplib.SMTPServerDisconnected, imaplib.IMAP4.abort, imaplib.IMAP4.error, poplib.error_proto) as e:
+		# No greeting in time. smtplib reports it as "Connection unexpectedly closed: timed out".
+		if not isinstance(e, (TimeoutError, socket.timeout)) and "timed out" not in str(e):
+			return None  # it answered, oddly: Frappe's own check decides
+		if port == defaults[0] and not ssl_on:
+			return _("Port {0} needs Use SSL on{1}.").format(port, _(" and Use STARTTLS off") if kind != "pop3" else "")
+		return _("{0} did not answer within {1} seconds. Check the server and port, and that your provider lets this server connect.").format(
+			where, MAIL_PROBE_TIMEOUT
+		)
+	except OSError as e:
+		return _("Could not connect to {0}: {1}").format(where, e)
+	except Exception:  # noqa: BLE001 -- a protocol hiccup: let Frappe's own check have its say
+		return None
+	try:
+		{"smtp": lambda: conn.quit(), "imap": lambda: conn.logout(), "pop3": lambda: conn.quit()}[kind]()
+	except Exception:  # noqa: BLE001
+		pass
+	return None
+
+
 TEMPLATE_FIELDS = ("subject", "use_html", "response", "response_html", "reference_doctype")
 NOTIFICATION_FIELDS = ("enabled", "subject", "message", "message_type", "condition", "channel", "document_type", "event", "days_in_advance", "date_changed", "value_changed", "send_system_notification")
 NOTIFICATION_CHANNELS = ("Email", "System Notification", "SMS")
@@ -2074,18 +2120,21 @@ def save_email_account(values, name=None, password=None, modified=None, imap_fol
 			doc.set(f, cint(v) if v not in (None, "") else None)
 		else:
 			doc.set(f, cstr(v).strip() if v is not None else None)
-	# Look the servers up first: Frappe's own message for an unknown host blames "server or port"
-	# and quotes the socket error. Only for a direction that is on, as Frappe only connects then.
+	# Try the servers first, quickly: Frappe's own check can outwait the request on a port that never
+	# answers, and its message quotes the socket error. Only for a direction that is on (Frappe only
+	# connects then) and only when its connection settings changed.
 	if not frappe.in_test:
-		for f, (_port, switch) in MAIL_HOSTS.items():
-			host = cstr(doc.get(f)).strip()
-			if cint(doc.get(switch)) and host and (f in values or switch in values) and _mail_host_unknown(host):
-				return _refuse(
-					"invalid_setting",
-					_("The mail server {0} could not be found. Check the spelling with your e-mail provider (for Gmail it is {1}).").format(
-						host, "smtp.gmail.com" if f == "smtp_server" else "imap.gmail.com"
-					),
-				)
+		probes = (
+			("smtp", "smtp_server", "smtp_port", "use_ssl_for_outgoing", "enable_outgoing", ("use_tls",)),
+			("imap" if cint(doc.use_imap) else "pop3", "email_server", "incoming_port", "use_ssl", "enable_incoming", ("use_imap", "use_starttls")),
+		)
+		for kind, host_f, port_f, ssl_f, switch, extra in probes:
+			host = cstr(doc.get(host_f)).strip()
+			touched = doc.is_new() or any(k in values for k in (host_f, port_f, ssl_f, switch, *extra))
+			if cint(doc.get(switch)) and host and touched:
+				problem = _mail_probe(kind, host, doc.get(port_f), cint(doc.get(ssl_f)))
+				if problem:
+					return _refuse("invalid_setting", problem)
 	if folders is not None:
 		kept = {cstr(r.folder_name).strip().lower(): r for r in doc.imap_folder}
 		before["imap_folders"] = [r.folder_name for r in doc.imap_folder]

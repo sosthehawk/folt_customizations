@@ -8,13 +8,14 @@
 # environment, and the person who pushed had to remember to go and push erpnext-docker as well.
 # This is that step, done by the machine instead: main lands, staging rebuilds from it.
 #
-# STAGING, THEN A PROPOSAL -- NEVER PRODUCTION ITSELF. This dispatches build.yml against `staging`
-# (a literal: build.yml builds staging only). When that build is green it PROPOSES the build to
-# production by dispatching erpnext-docker's promote-production.yml with the build's name
-# (b<run>). That workflow waits for staging to serve the build, then for a person to approve it
-# on erpnext-docker's `production` environment, and only then re-tags the same images
-# production. It refuses a proposal outright if that environment has no required reviewer, so
-# nothing in this repo can move production unattended. See erpnext-docker docs/release-pipeline.md.
+# STAGING FIRST, PRODUCTION ONLY AFTER IT. This dispatches build.yml against `staging` (a
+# literal: build.yml builds staging only) and waits for that whole run, whose jobs go in order,
+# each only after the last passed: build -> deploy staging -> verify staging (staging reports the
+# new build and answers ping) -> propose production. The proposal queues erpnext-docker's
+# promote-production.yml, which refuses any build whose staging run did not pass verify-staging
+# and then waits for a person to approve the `production` environment before re-tagging the same
+# images production. Nothing in this repo can move production. See erpnext-docker
+# docs/release-pipeline.md.
 #
 # TO PUSH WITHOUT REBUILDING STAGING, put `[skip ci]` in the commit message -- GitHub skips
 # every workflow for that push. Same effect as the paths-ignore list below, for a change the
@@ -64,7 +65,7 @@ jobs:
     # The image build is a full bench init from three cloned apps; it runs 20-40 minutes. This
     # is that plus room for a queued run ahead of it, and it is a backstop, not a schedule --
     # the waiting steps below have their own bounded loops with clearer messages.
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       TARGET: sosthehawk/erpnext-docker
       WORKFLOW: build.yml
@@ -219,51 +220,14 @@ jobs:
 
       # build.yml publishes every build as b<run number> as well as `staging`: the immutable name
       # promotion pins, so a later build cannot be swapped in while this waits for approval.
-      - name: Propose this build for production
-        id: propose
-        if: steps.wait.outputs.conclusion == 'success'
-        env:
-          RUN_ID: ${{ steps.run.outputs.id }}
-        run: |
-          set -euo pipefail
-          NUMBER=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${TARGET}/actions/runs/${RUN_ID}" | jq -r '.run_number')
-          BUILD="b${NUMBER}"
-          echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
-          BODY=$(jq -nc --arg b "${BUILD}" --arg p "folt_customizations ${GITHUB_SHA::12} (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})" \
-            '{ref: "main", inputs: {build: $b, proposed_by: $p}}')
-          CODE=$(curl -sS -o /tmp/propose.json -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${TARGET}/actions/workflows/promote-production.yml/dispatches" \
-            -d "${BODY}")
-          if [ "${CODE}" != "204" ]; then
-            # Staging is deployed either way; only the proposal is missing. Loud, not fatal.
-            echo "::warning::Could not propose ${BUILD} for production (HTTP ${CODE}). Run erpnext-docker's"
-            echo "'Promote to production' by hand with build ${BUILD}."
-            cat /tmp/propose.json || true
-            echo "proposed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "proposed=true" >> "$GITHUB_OUTPUT"
-          echo "Proposed ${BUILD} for production."
-
       - name: Say what happens next
         if: steps.wait.outputs.conclusion == 'success'
-        env:
-          BUILD: ${{ steps.propose.outputs.build }}
-          PROPOSED: ${{ steps.propose.outputs.proposed }}
         run: |
           {
             echo
-            echo "Staging build **${BUILD}** is published and Dokploy has been asked to redeploy staging."
+            echo "The staging run passed every stage, in order: build, deploy staging, verify staging"
+            echo "(staging reports the new build and answers ping), propose production."
             echo
-            if [ "${PROPOSED}" = "true" ]; then
-              echo "It is **proposed for production**: erpnext-docker's *Promote to production* run waits"
-              echo "until staging serves ${BUILD}, then for a reviewer to approve the \`production\`"
-              echo "environment. Exercise the change on staging before approving."
-            else
-              echo "It was **not** proposed for production; run *Promote to production* with build ${BUILD}."
-            fi
+            echo "erpnext-docker's *Promote to production* run for it now waits for a reviewer to approve"
+            echo "the \`production\` environment. Exercise the change on staging before approving."
           } >> "$GITHUB_STEP_SUMMARY"

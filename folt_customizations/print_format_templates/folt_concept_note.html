@@ -1,0 +1,21 @@
+{#-
+  The concept note PDF a requisition carries when it is raised from a planned activity
+  (work_plan.concept_note_pdf). A page of its own, not a print format: it has no document to frame.
+-#}
+{%- from "folt_customizations/print_format_templates/_concept_note.html" import concept_note -%}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    {{ css }}
+    body { margin: 0; }
+  </style>
+</head>
+<body>
+<div class="folt-form">
+  {{ concept_note(plan, row) }}
+  <p class="muted folt-cn-source">{{ _("From work plan") }} {{ plan.name }}: {{ plan.plan_title }}</p>
+</div>
+</body>
+</html>

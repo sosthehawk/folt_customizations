@@ -305,3 +305,29 @@ table.folt-signoff.four td {
 .folt-sheet table.folt-lines.payees th {
   font-size: 7.5pt; /* "Transport" in bold has to fit a 9% column */
 }
+
+/* An activity's concept note (_concept_note.html): the written parts, one after another. */
+.folt-cn-part {
+  margin: 10px 0 0;
+  page-break-inside: avoid;
+}
+.folt-cn-part h4 {
+  margin: 0 0 3px;
+  font-size: 10pt;
+  font-weight: bold;
+}
+.folt-cn-part p {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.45;
+}
+.folt-cn-source {
+  margin-top: 16px;
+  font-size: 8pt;
+}
+.folt-annex {
+  page-break-before: always;
+}
+.folt-annex + .folt-annex {
+  margin-top: 0;
+}

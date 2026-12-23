@@ -393,6 +393,34 @@ def walk(m):
 	check("a save through the edge cannot name another planner or set a total", sv.planner == PLANNER and sv.total_annual == 1_000, (sv.planner, sv.total_annual))
 	expect_throw("an employee outside Programs is kept out of the workspace", lambda: as_user(OUTSIDER, ws.workspace), exc=frappe.PermissionError)
 
+	print("\n--- concept notes ---")
+	written, filed = revised.lines[0], revised.lines[1]
+	frappe.db.set_value(wp.LINE, written.name, {"cn_background": "Fishers report falling catches near the river mouth.", "cn_objectives": "Agree closed seasons with each beach unit.",
+	                                            "cn_participants": "Beach management unit officials", "cn_participant_count": 40})
+	source = frappe.get_doc({"doctype": "File", "file_name": "e2e-concept-note.txt", "content": b"E2E concept note kept as a file", "is_private": 1,
+	                         "attached_to_doctype": wp.DOCTYPE, "attached_to_name": revision}).insert(ignore_permissions=True)
+	frappe.db.set_value(wp.LINE, filed.name, "concept_note", source.file_url)
+	offered = {r["name"]: r for r in as_user(OUTSIDER, lambda: ws.plan_lines(m.program, q2))}
+	check("the requisition picker says which activities have a concept note", offered[written.name]["concept_note"] and offered[filed.name]["concept_note"], {k: v["concept_note"] for k, v in offered.items()})
+	req_w, _said = requisition(m, 1_000, q2, written.name, concept_note=None)
+	note = frappe.db.get_value("Activity Requisition", req_w, "concept_note")
+	attached = frappe.get_all("File", filters={"file_url": note, "attached_to_doctype": "Activity Requisition", "attached_to_name": req_w}, fields=["name", "is_private", "file_name"])
+	check("a requisition raised from the activity carries its written concept note as a private PDF", bool(attached) and attached[0].is_private and attached[0].file_name.endswith(".pdf"), (note, attached))
+	check("and the PDF is a real one", frappe.get_doc("File", attached[0].name).get_content()[:4] == b"%PDF" if attached else False)
+	req_f, _said = requisition(m, 1_000, q2, filed.name, concept_note=None)
+	copied = frappe.db.get_value("Activity Requisition", req_f, "concept_note")
+	copy = frappe.get_all("File", filters={"file_url": copied, "attached_to_name": req_f}, pluck="name")
+	check("an activity with only a file passes a copy of the file, held by the requisition", bool(copy) and frappe.get_doc("File", copy[0]).get_content() in (b"E2E concept note kept as a file", "E2E concept note kept as a file"), copied)
+	req_own, _said = requisition(m, 1_000, q2, written.name)
+	own = frappe.db.get_value("Activity Requisition", req_own, "concept_note")
+	check("a concept note the requester attached stays", own == planning_documents()["concept_note"], own)
+	annexed = frappe.get_print(wp.DOCTYPE, revision, "FoLT Work Plan")
+	check("the printed plan carries written concept notes as annexes", "Concept Note" in annexed and "falling catches" in annexed and "folt-annex" in annexed, len(annexed))
+	cn_draft = as_user(PLANNER, lambda: ws.save(wp.DOCTYPE, {"plan_title": f"{MARK} Concept note draft", "program": m.program, "fiscal_year": m.fy,
+	                                             "lines": [line(m, f"{MARK} Noted line", m.transport, (1_000, 0, 0, 0), cn_objectives="Train 20 scouts", cn_participant_count=20)]}))["name"]
+	cl = frappe.get_doc(wp.DOCTYPE, cn_draft).lines[0]
+	check("a planner writes a concept note through the edge", (cl.cn_objectives, cl.cn_participant_count) == ("Train 20 scouts", 20), (cl.cn_objectives, cl.cn_participant_count))
+
 	print("\n--- printed for signing ---")
 	html = frappe.get_print(wp.DOCTYPE, revision, "FoLT Work Plan")
 	check("the plan prints on its own format with its activities, quarters and signatures", all(t in html for t in ("Annual Work Plan and Budget", "Beach management unit meetings", "Q4", "Approved for Finance", "Revision")), len(html))

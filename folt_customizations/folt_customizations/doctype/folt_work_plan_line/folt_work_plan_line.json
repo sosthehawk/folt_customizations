@@ -264,6 +264,59 @@
       "label": "Notes"
     },
     {
+      "fieldname": "concept_note_section",
+      "fieldtype": "Section Break",
+      "collapsible": 1,
+      "label": "Concept note",
+      "description": "Why the activity, what it aims at, how it runs and what it should change. A requisition raised from this activity carries it as a PDF."
+    },
+    {
+      "fieldname": "cn_background",
+      "fieldtype": "Small Text",
+      "label": "Background",
+      "description": "The problem or gap the activity answers, and why now."
+    },
+    {
+      "fieldname": "cn_objectives",
+      "fieldtype": "Small Text",
+      "label": "Objectives",
+      "description": "What the activity sets out to achieve."
+    },
+    {
+      "fieldname": "cn_approach",
+      "fieldtype": "Small Text",
+      "label": "How it will be done",
+      "description": "The approach: sessions, visits, methods, partners."
+    },
+    {
+      "fieldname": "concept_note_column",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "cn_participants",
+      "fieldtype": "Small Text",
+      "label": "Who takes part",
+      "description": "The participants or the people it serves, and how they are chosen."
+    },
+    {
+      "fieldname": "cn_participant_count",
+      "fieldtype": "Int",
+      "label": "Expected participants",
+      "non_negative": 1
+    },
+    {
+      "fieldname": "cn_results",
+      "fieldtype": "Small Text",
+      "label": "Expected results",
+      "description": "What should be different afterwards, and how it will be seen."
+    },
+    {
+      "fieldname": "concept_note",
+      "fieldtype": "Attach",
+      "label": "Concept note file",
+      "description": "A concept note already written elsewhere. A written note is carried before a file."
+    },
+    {
       "fieldname": "line_key",
       "fieldtype": "Data",
       "label": "Line key",

@@ -1,0 +1,68 @@
+{#-
+  One activity's concept note, as written on its work plan line (ADR-010). Shared by the PDF a
+  requisition carries (folt_concept_note.html) and the annex of the printed plan (folt_work_plan.html),
+  so the two never read differently. Only the parts written are printed; a note with none written
+  but a file attached says where the file is.
+-#}
+{#- The parts, in the order a concept note is read (work_plan.CONCEPT_NOTE holds the same fields). -#}
+{%- set CN_SECTIONS = [("cn_background", "Background"), ("cn_objectives", "Objectives"), ("cn_approach", "How it will be done"), ("cn_participants", "Who takes part"), ("cn_results", "Expected results")] -%}
+{%- macro cn_title_of(doctype, name) -%}
+{%- if name -%}{{ frappe.db.get_value(doctype, name, frappe.get_meta(doctype).title_field) or name }}{%- endif -%}
+{%- endmacro -%}
+{%- macro concept_note(plan, row) -%}
+{%- set fy_title = plan.fiscal_year -%}
+<div class="folt-concept-note">
+  <div class="folt-title">{{ _("Concept Note") }}</div>
+  <div class="folt-subtitle">{{ row.activity_title }}</div>
+  <hr class="folt-rule">
+  <table class="folt-meta">
+    <tr>
+      <td class="label">{{ _("Programme") }}</td>
+      <td class="value">{{ cn_title_of("FoLT Program", plan.program) }}</td>
+      <td class="label">{{ _("Work plan") }}</td>
+      <td class="value">{{ plan.name }}, {{ _("fiscal year") }} {{ fy_title }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("When") }}</td>
+      <td class="value">
+        {%- if row.planned_start %}{{ frappe.utils.formatdate(row.planned_start, "d MMM yyyy") }}{% if row.planned_end and row.planned_end != row.planned_start %} {{ _("to") }} {{ frappe.utils.formatdate(row.planned_end, "d MMM yyyy") }}{% endif %}{% else %}&mdash;{% endif -%}
+      </td>
+      <td class="label">{{ _("Where") }}</td>
+      <td class="value">{{ cn_title_of("FoLT Location", row.location) or "&mdash;" }}</td>
+    </tr>
+    <tr>
+      <td class="label">{{ _("Budget line") }}</td>
+      <td class="value">{{ cn_title_of("FoLT Budget Line", row.budget_line) or "&mdash;" }}</td>
+      <td class="label">{{ _("Planned cost") }}</td>
+      <td class="value">{{ frappe.utils.fmt_money(row.annual, currency=plan.currency) if row.annual else "&mdash;" }}</td>
+    </tr>
+    {%- if row.objective or row.output %}
+    <tr>
+      <td class="label">{{ _("Objective") }}</td>
+      <td class="value">{{ cn_title_of("FoLT Objective", row.objective) or "&mdash;" }}</td>
+      <td class="label">{{ _("Output") }}</td>
+      <td class="value">{{ cn_title_of("FoLT Output", row.output) or "&mdash;" }}</td>
+    </tr>
+    {%- endif %}
+    {%- if row.cn_participant_count %}
+    <tr>
+      <td class="label">{{ _("Expected participants") }}</td>
+      <td class="value" colspan="3">{{ row.cn_participant_count }}</td>
+    </tr>
+    {%- endif %}
+  </table>
+  {%- set ns = namespace(any=False) -%}
+  {%- for field, label in CN_SECTIONS %}
+  {%- set text = (row.get(field) or "").strip() -%}
+  {%- if text %}{% set ns.any = True %}
+  <div class="folt-cn-part">
+    <h4>{{ _(label) }}</h4>
+    <p>{{ text | e }}</p>
+  </div>
+  {%- endif %}
+  {%- endfor %}
+  {%- if not ns.any and row.concept_note %}
+  <p class="muted">{{ _("The concept note is a file attached to the work plan:") }} {{ row.concept_note.split("/")[-1] }}</p>
+  {%- endif %}
+</div>
+{%- endmacro -%}

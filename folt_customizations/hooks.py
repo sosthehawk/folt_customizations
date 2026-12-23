@@ -333,6 +333,8 @@ doc_events = {
             "folt_customizations.masterdata.check_master_links",
             "folt_customizations.work_plan.check_requisition",
         ],
+        # The picked activity's concept note, attached as a file once the requisition has a name.
+        "on_update": "folt_customizations.work_plan.carry_concept_note",
     },
     # `All Departments`, the root of the Department tree, cannot be saved at all in stock
     # erpnext: `company` is mandatory and the root's is NULL by design, and erpnext's own

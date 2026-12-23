@@ -38,6 +38,16 @@ QUARTERLY, MONTHLY = "Quarterly", "Monthly"
 
 STAMPS = ("programs_approved_by", "programs_approved_on", "finance_approved_by", "finance_approved_on")
 
+# An activity's concept note, written on its plan line: the parts a concept note always has.
+CONCEPT_NOTE = (
+	("cn_background", "Background"),
+	("cn_objectives", "Objectives"),
+	("cn_approach", "How it will be done"),
+	("cn_participants", "Who takes part"),
+	("cn_results", "Expected results"),
+)
+CONCEPT_FIELDS = (*(f for f, _label in CONCEPT_NOTE), "cn_participant_count", "concept_note")
+
 
 # --- the fiscal year's quarters -----------------------------------------------------------------
 
@@ -313,7 +323,7 @@ def _line(line_name: str):
 	return frappe.db.get_value(
 		LINE,
 		{"name": line_name, "parenttype": DOCTYPE},
-		["name", "parent", "line_key", "activity_title", "activity_template", "location", "budget_line", "funding_allocation", "grant_project", *QUARTERS],
+		["name", "parent", "line_key", "activity_title", "activity_template", "location", "budget_line", "funding_allocation", "grant_project", *QUARTERS, *CONCEPT_FIELDS],
 		as_dict=True,
 	)
 
@@ -350,6 +360,10 @@ def link_requisition(doc, method=None):
 				doc.set(field, line.get(source))
 		if not doc.get("donor") and doc.get("grant_project"):
 			doc.donor = frappe.db.get_value("FoLT Grant Project", doc.grant_project, "donor")
+		# The activity's concept note comes too, as a file, once the requisition is saved and has a
+		# name to attach it to (carry_concept_note). One the requester attached already stays.
+		if not doc.get("concept_note") and has_concept_note(line):
+			doc.flags.folt_concept_note_from = line.name
 
 
 def _committed(line_keys, exclude=None) -> list[dict]:
@@ -574,10 +588,71 @@ def plan_lines(program: str, date=None) -> list[dict]:
 	for line in plan.lines:
 		row = {"name": line.name, "activity_title": line.activity_title, "budget_line": line.budget_line, "location": line.location,
 		       "planned_start": str(line.planned_start) if line.planned_start else None, "annual": flt(line.annual), "plan": plan.name,
-		       "plan_title": plan.plan_title, "quarter": quarter, "left": None}
+		       "plan_title": plan.plan_title, "quarter": quarter, "left": None, "concept_note": has_concept_note(line)}
 		if quarter:
 			start, end = quarter_windows(fy)[quarter - 1]
 			used = sum(flt(r.budget_amount) for r in committed if r.line_key == line.line_key and r.activity_date and start <= getdate(r.activity_date) <= end)
 			row["left"] = flt(line.get(f"q{quarter}")) - used
 		out.append(row)
 	return out
+
+
+# --- concept notes ------------------------------------------------------------------------------
+
+
+def has_concept_note(line) -> bool:
+	"""A line has a concept note when any part of one is written, or a file is attached."""
+	return any((line.get(f) or "").strip() for f, _label in CONCEPT_NOTE) or bool(line.get("concept_note"))
+
+
+def has_written_note(line) -> bool:
+	return any((line.get(f) or "").strip() for f, _label in CONCEPT_NOTE)
+
+
+def concept_note_pdf(plan, line) -> bytes:
+	"""The written concept note of one plan line, as the PDF a requisition carries."""
+	from frappe.utils.pdf import get_pdf
+
+	from folt_customizations.print_formats import _read
+
+	html = frappe.render_template(
+		"folt_customizations/print_format_templates/folt_concept_note.html",
+		{"plan": plan, "row": line, "css": _read("folt_form.css")},
+	)
+	return get_pdf(html, {"page-size": "A4"})
+
+
+def carry_concept_note(doc, method=None):
+	"""Activity Requisition on_update: attach the picked activity's concept note.
+
+	A written note is rendered to PDF; otherwise the file on the line is copied, so the requisition
+	holds its own file and nobody needs to read the plan to open it. The requisition's concept note
+	rule (activity_requisition.track_approvals) is then met without writing the note twice; the
+	requester may replace the file like any attachment.
+	"""
+	line_name = doc.flags.pop("folt_concept_note_from", None)
+	if not line_name or doc.get("concept_note"):
+		return
+	line = frappe.get_doc(LINE, line_name)
+	plan = frappe.get_doc(DOCTYPE, line.parent)
+	stem = frappe.scrub(line.activity_title or "activity")[:60] or "activity"
+	if has_written_note(line):
+		content, file_name = concept_note_pdf(plan, line), f"concept-note-{stem}.pdf"
+	else:
+		source = frappe.get_all("File", filters={"file_url": line.concept_note}, fields=["name", "file_name"], limit=1)
+		if not source:
+			return
+		content = frappe.get_doc("File", source[0].name).get_content()
+		file_name = source[0].file_name
+	f = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": file_name,
+			"attached_to_doctype": doc.doctype,
+			"attached_to_name": doc.name,
+			"attached_to_field": "concept_note",
+			"is_private": 1,
+			"content": content,
+		}
+	).insert(ignore_permissions=True)
+	doc.db_set("concept_note", f.file_url, update_modified=False)

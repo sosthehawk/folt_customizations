@@ -7,8 +7,10 @@
   money is planned by quarter only. Signed by the planner and both heads.
 
   Coded masters (budget lines, allocations) are named by code, so each is shown by its title.
+  Activities with a written concept note get it as an annex, one page each, after the sign-off.
 -#}
 {%- from "folt_customizations/print_format_templates/_signoff.html" import signoff -%}
+{%- from "folt_customizations/print_format_templates/_concept_note.html" import concept_note -%}
 {%- set currency = doc.currency -%}
 {#- Figures without the currency sign, which the heading carries once; whole shillings without ".00". -#}
 {%- macro num(v) -%}{{ frappe.utils.fmt_money(v, precision=0 if v == (v | int) else 2) if v else "&mdash;" }}{%- endmacro -%}
@@ -151,5 +153,14 @@
       {{ signoff(doc, "Approved for Finance", _("Head of Finance"), ["Approve"], "Pending Head of Finance") }}
     </tr>
   </table>
+
+  {%- for row in lines %}
+  {%- if row.cn_background or row.cn_objectives or row.cn_approach or row.cn_participants or row.cn_results %}
+  <div class="folt-annex">
+    <div class="muted">{{ _("Annex to") }} {{ doc.name }}: {{ _("activity") }} {{ row.idx }}</div>
+    {{ concept_note(doc, row) }}
+  </div>
+  {%- endif %}
+  {%- endfor %}
 
 </div>

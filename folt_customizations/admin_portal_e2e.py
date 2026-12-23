@@ -476,9 +476,21 @@ def _run_phase4():
 	imap = {"enable_incoming": 1, "use_imap": 1, "email_server": "imap.example.invalid", "incoming_port": "993", "use_ssl": 1}
 	# The real path: with a password set, Frappe logs in to the IMAP server on save. Nothing answers
 	# at .invalid, so the save is refused with Frappe's own words and the account stays as it was.
-	check("an unreachable IMAP server refuses the save", thrown(lambda: ap.save_email_account(imap, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])) not in (None, "PermissionError"))
+	r = ap.save_email_account(imap, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])
+	check("an IMAP server DNS does not know is refused in plain words", refused(r, "invalid_setting") and "could not be found" in r.get("message", ""), r)
 	check("...and nothing was saved", not frappe.db.get_value("Email Account", "E2E Account", "enable_incoming"))
+	# A host that resolves but does not answer IMAP: Frappe's own sign-in fails, thrown as a 422.
+	check("a server that does not answer IMAP refuses the save", thrown(lambda: ap.save_email_account({**imap, "email_server": "localhost", "incoming_port": "1"}, "E2E Account", imap_folders=[{"folder_name": "INBOX"}])) not in (None, "PermissionError"))
 	frappe.local.message_log = []  # that refusal is Frappe's throw (a 422 through the edge), not an edge answer
+
+	print("\n— mail server names as people paste them")
+	check("host:port with a different port box refused", refused(ap.save_email_account({"smtp_server": "smtp.gmail.com:465", "smtp_port": "587"}, "E2E Account"), "invalid_setting"))
+	check("spaces in a server name refused", refused(ap.save_email_account({"smtp_server": "smtp gmail com"}, "E2E Account"), "invalid_setting"))
+	r = ap.save_email_account({"smtp_server": "smtps://smtp.example.invalid:465/", "use_ssl_for_outgoing": 1, "use_tls": 0}, "E2E Account")
+	acc = next(a for a in r["email_accounts"] if a["name"] == "E2E Account")
+	check("a scheme and :465 are moved out of the server name", acc["smtp_server"] == "smtp.example.invalid" and acc["smtp_port"] == "465", acc)
+	r = ap.save_email_account({"enable_outgoing": 1}, "E2E Account")
+	check("sending switched on to an unknown host is refused before Frappe connects", refused(r, "invalid_setting") and "smtp.example.invalid" in r.get("message", ""), r)
 	check("a bad sync option refused", refused(ap.save_email_account({"email_sync_option": "SOME"}, "E2E Account"), "invalid_setting"))
 	check("a bad initial sync count refused", refused(ap.save_email_account({"initial_sync_count": "7"}, "E2E Account"), "invalid_setting"))
 	check("a folder listed twice refused", refused(ap.save_email_account({}, "E2E Account", imap_folders=[{"folder_name": "INBOX"}, {"folder_name": "inbox"}]), "invalid_setting"))

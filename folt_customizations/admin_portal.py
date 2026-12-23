@@ -30,6 +30,8 @@ actor, the IP, the record and what changed. Activity Log is System Manager-read-
 here edits or deletes one.
 """
 
+import re
+
 import frappe
 from frappe import _
 from frappe.utils import cint, cstr, validate_email_address
@@ -1839,6 +1841,41 @@ EMAIL_ACCOUNT_INTS = {"attachment_limit"}
 # Frappe's Select options (email_account.json): refused here by name rather than thrown by Frappe.
 EMAIL_ACCOUNT_SELECTS = {"email_sync_option": ("ALL", "UNSEEN"), "initial_sync_count": ("100", "250", "500")}
 MAX_IMAP_FOLDERS = 20
+# server field -> (its port field, the switch that makes Frappe connect to it)
+MAIL_HOSTS = {"smtp_server": ("smtp_port", "enable_outgoing"), "email_server": ("incoming_port", "enable_incoming")}
+_HOSTNAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+
+
+def _mail_host(values, field):
+	"""Tidy a mail server as people paste it, in place: drop a scheme (smtps://, https://) and a
+	trailing slash, and move a ":465" into the port field. Returns a refusal message, or None.
+
+	Frappe hands the box straight to the socket, so "smtp.example.com:465" or a scheme fails DNS
+	with "[Errno -2] Name or service not known" -- reported as a bad server *or port*."""
+	port_field = MAIL_HOSTS[field][0]
+	host = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", cstr(values.get(field)).strip()).rstrip("/").strip()
+	m = re.fullmatch(r"(.+):(\d{1,5})", host)
+	if m:
+		host, port = m.group(1), m.group(2)
+		given = cstr(values.get(port_field)).strip()
+		if given and given != port:
+			return _("The server says port {0} but the port box says {1}. Put the port in the port box only.").format(port, given)
+		values[port_field] = port
+	values[field] = host or None
+	if host and not _HOSTNAME.match(host):
+		return _("{0} is not a server name. Enter the name only, e.g. smtp.gmail.com: no spaces, slashes or https://.").format(host)
+	return None
+
+
+def _mail_host_unknown(host):
+	"""True when DNS has no such host (the "[Errno -2] Name or service not known" case)."""
+	import socket
+
+	try:
+		socket.getaddrinfo(host, None)
+		return False
+	except socket.gaierror:
+		return True
 TEMPLATE_FIELDS = ("subject", "use_html", "response", "response_html", "reference_doctype")
 NOTIFICATION_FIELDS = ("enabled", "subject", "message", "message_type", "condition", "channel", "document_type", "event", "days_in_advance", "date_changed", "value_changed", "send_system_notification")
 NOTIFICATION_CHANNELS = ("Email", "System Notification", "SMS")
@@ -2002,6 +2039,11 @@ def save_email_account(values, name=None, password=None, modified=None, imap_fol
 	for f, options in EMAIL_ACCOUNT_SELECTS.items():
 		if f in values and values[f] not in (None, "") and cstr(values[f]) not in options:
 			return _refuse("invalid_setting", _("{0} is one of {1}.").format(f, ", ".join(options)))
+	for f in MAIL_HOSTS:
+		if f in values:
+			problem = _mail_host(values, f)
+			if problem:
+				return _refuse("invalid_setting", problem)
 	if cstr(values.get("append_to")).strip() and cstr(values["append_to"]).strip() not in _append_to_doctypes():
 		return _refuse("invalid_setting", _("Mail can only become one of: {0}.").format(", ".join(_append_to_doctypes())))
 	folders = None
@@ -2032,6 +2074,18 @@ def save_email_account(values, name=None, password=None, modified=None, imap_fol
 			doc.set(f, cint(v) if v not in (None, "") else None)
 		else:
 			doc.set(f, cstr(v).strip() if v is not None else None)
+	# Look the servers up first: Frappe's own message for an unknown host blames "server or port"
+	# and quotes the socket error. Only for a direction that is on, as Frappe only connects then.
+	if not frappe.in_test:
+		for f, (_port, switch) in MAIL_HOSTS.items():
+			host = cstr(doc.get(f)).strip()
+			if cint(doc.get(switch)) and host and (f in values or switch in values) and _mail_host_unknown(host):
+				return _refuse(
+					"invalid_setting",
+					_("The mail server {0} could not be found. Check the spelling with your e-mail provider (for Gmail it is {1}).").format(
+						host, "smtp.gmail.com" if f == "smtp_server" else "imap.gmail.com"
+					),
+				)
 	if folders is not None:
 		kept = {cstr(r.folder_name).strip().lower(): r for r in doc.imap_folder}
 		before["imap_folders"] = [r.folder_name for r in doc.imap_folder]

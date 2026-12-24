@@ -217,6 +217,29 @@ def _run(since):
 	rows = audit_rows(email, since)
 	check("set audited, password not in the log", any(a.subject.endswith("password set by an administrator") for a in rows) and not any(strong in (a.content or "") for a in rows))
 
+	print("\n— changing one's own password (the account menu)")
+	mine = "Hb4$kNq8!zWy2mPs"
+	frappe.cache.delete_value(ap._change_attempts_key(email))
+	frappe.local.system_settings = policy_on
+	check("a wrong current password is a refusal, not a thrown sign-in error", refused(as_user(email, ap.change_my_password, "not-it", mine), "wrong_password"))
+	check("no current password refused", refused(as_user(email, ap.change_my_password, "", mine), "wrong_password"))
+	check("the same password refused", refused(as_user(email, ap.change_my_password, strong, strong), "same_password"))
+	check("a weak new password refused", refused(as_user(email, ap.change_my_password, strong, "password"), "weak_password"))
+	check("own-password refusals left no messages", quiet())
+	check("the old password still signs in", thrown(lambda: check_password(email, strong)) is None)
+	frappe.local.system_settings = real_settings
+	r = as_user(email, ap.change_my_password, strong, mine, 1)
+	check("own password changed, never returned", r.get("changed") and r.get("user") == email and mine not in json.dumps(r) and strong not in json.dumps(r), r)
+	check("the new own password signs in", thrown(lambda: check_password(email, mine)) is None)
+	check("the old own password no longer does", thrown(lambda: check_password(email, strong)) == "AuthenticationError")
+	rows = audit_rows(email, since)
+	check("own change audited, no password in the log", any(a.subject.endswith("changed their own password") for a in rows) and not any(mine in (a.content or "") for a in rows))
+	for _ in range(ap.CHANGE_PASSWORD_ATTEMPTS):
+		as_user(email, ap.change_my_password, "wrong", strong)
+	check("five wrong tries lock the change, even with the right password", refused(as_user(email, ap.change_my_password, mine, strong), "too_many_attempts"))
+	frappe.cache.delete_value(ap._change_attempts_key(email))
+	check("Guest cannot change a password", refused(as_user("Guest", ap.change_my_password, "x", mine), "protected_user"))
+
 	print("\n— the last System Manager")
 	others = frappe.db.sql(
 		"""select distinct u.name from `tabUser` u join `tabHas Role` r on r.parent=u.name and r.parenttype='User'

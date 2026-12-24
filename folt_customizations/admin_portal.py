@@ -569,7 +569,7 @@ def set_password(user, new_password, logout_sessions=1):
 	if refused:
 		return refused
 	if _same(doc.name, frappe.session.user):
-		return _refuse("self_password", _("Change your own password from your account, where your current password is asked for."))
+		return _refuse("self_password", _("Change your own password from your account menu, where your current password is asked for."))
 	refused = _ceiling(doc)
 	if refused:
 		return refused
@@ -592,6 +592,74 @@ def set_password(user, new_password, logout_sessions=1):
 	frappe.db.set_value("User", doc.name, "last_password_reset_date", today(), update_modified=False)
 	_record("password set by an administrator", "User", doc.name, {"sessions_ended": None}, {"sessions_ended": bool(logout)})
 	return {"user": doc.name, "set": True, "sessions_ended": bool(logout)}
+
+
+# A wrong current password counts against the user, not the IP (the BFF is every caller's peer):
+# after this many in the window, further tries are refused until it passes.
+CHANGE_PASSWORD_ATTEMPTS = 5
+CHANGE_PASSWORD_WINDOW = 15 * 60
+
+
+def _change_attempts_key(user):
+	return f"folt_change_password_failures:{cstr(user).lower()}"
+
+
+@frappe.whitelist(methods=["POST"])
+def change_my_password(old_password, new_password, logout_other_sessions=1):
+	"""Anyone signed in changes their OWN password (the account menu, staff and suppliers alike).
+	Frappe's update_password without its side effects: the current password is checked with
+	frappe.utils.password.check_password -- caught, so a wrong one is a refusal (wrong_password)
+	and never the AuthenticationError the BFF would read as a dead session -- and five wrong ones
+	in 15 minutes lock the change (too_many_attempts). The new one must differ and pass the site's
+	password policy. The hash is written by Frappe's own update_password; with
+	logout_other_sessions (or the site's logout_on_password_reset) every OTHER session ends and
+	this one stays. Neither password is stored, returned or logged; the change is audited."""
+	from frappe.auth import MAX_PASSWORD_SIZE
+	from frappe.core.doctype.activity_log.activity_log import add_authentication_log
+	from frappe.core.doctype.user.user import test_password_strength
+	from frappe.utils import today
+	from frappe.utils.password import check_password, update_password
+
+	user = frappe.session.user
+	if not user or user == "Guest":
+		return _refuse("protected_user", _("Sign in first."))
+	key = _change_attempts_key(user)
+	failures = cint(frappe.cache.get_value(key))
+	if failures >= CHANGE_PASSWORD_ATTEMPTS:
+		return _refuse("too_many_attempts", _("Too many wrong passwords. Wait 15 minutes, then try again."))
+
+	old_password, new_password = cstr(old_password), cstr(new_password)
+	if not old_password:
+		return _refuse("wrong_password", _("Enter your current password."))
+	if len(old_password) > MAX_PASSWORD_SIZE:
+		return _refuse("wrong_password", _("Your current password is not right."))
+	try:
+		check_password(user, old_password, delete_tracker_cache=False)
+	except frappe.AuthenticationError:
+		frappe.cache.set_value(key, failures + 1, expires_in_sec=CHANGE_PASSWORD_WINDOW)
+		add_authentication_log(_("Change password: wrong current password"), user, status="Failed")
+		return _refuse("wrong_password", _("Your current password is not right."))
+	frappe.cache.delete_value(key)
+
+	if not new_password.strip():
+		return _refuse("weak_password", _("Enter a new password."))
+	if len(new_password) > MAX_PASSWORD_SIZE:
+		return _refuse("weak_password", _("The password is too long."))
+	if new_password == old_password:
+		return _refuse("same_password", _("Choose a password different from your current one."))
+	if cint(frappe.get_system_settings("enable_password_policy")):
+		doc = frappe.db.get_value("User", user, ["first_name", "middle_name", "last_name", "email", "birth_date"], as_dict=True) or {}
+		user_data = (doc.get("first_name"), doc.get("middle_name"), doc.get("last_name"), doc.get("email"), doc.get("birth_date"))
+		result = test_password_strength(new_password, user_data=user_data) or {}
+		feedback = result.get("feedback") or {}
+		if not feedback.get("password_policy_validation_passed", False):
+			return _refuse("weak_password", _password_feedback(feedback))
+
+	logout = 1 if (cint(logout_other_sessions) or cint(frappe.get_system_settings("logout_on_password_reset"))) else 0
+	update_password(user, new_password, logout_all_sessions=bool(logout))
+	frappe.db.set_value("User", user, {"last_password_reset_date": today(), "reset_password_key": ""}, update_modified=False)
+	_record("changed their own password", "User", user, {"other_sessions_ended": None}, {"other_sessions_ended": bool(logout)})
+	return {"user": user, "changed": True, "other_sessions_ended": bool(logout)}
 
 
 @frappe.whitelist(methods=["POST"])

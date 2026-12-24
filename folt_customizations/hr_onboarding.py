@@ -4,9 +4,13 @@ without the Desk. Served through hr_settings_portal (the HR settings edge), run 
 Four parts, each ERPNext's own record, each optional and done in any order (the user's choice: all
 four):
 
-* PAY -- a submitted Salary Structure Assignment. The structure and base come from the employee's
-  grade (Employee Grade.default_salary_structure, default_base_pay) when it has them; the start is
-  the joining date. Payroll figures: an editor who also holds a payroll role (salary_slip_access).
+* PAY -- a submitted Salary Structure Assignment, every field its Desk form has (PAY_FIELDS): structure,
+  start, base, variable, income tax slab, payroll payable account, leave encashment per day, opening
+  balances (taxable earnings and tax deducted to date, for a joiner partway through a payroll period),
+  flexible benefits and their maximum, and payroll cost centres. The structure and base come from the
+  employee's grade (Employee Grade.default_salary_structure, default_base_pay) when it has them; the
+  start is the joining date; the payable account, cost centre and benefits default as the Desk's do.
+  Payroll figures: an editor who also holds a payroll role (salary_slip_access).
 * LEAVE AND HOLIDAYS -- a submitted Leave Policy Assignment (HRMS makes the allocations from it) for
   the company's leave period (HRMS pro-rates it for a mid-period joiner), and, only when the employee keeps a different calendar from the
   company's, a Holiday List Assignment of their own.
@@ -74,12 +78,75 @@ def _email(emp):
 # --- what each part holds today -----------------------------------------------------------------
 
 
+# Every field of ERPNext's Salary Structure Assignment form an editor fills in, so nothing about pay
+# needs the Desk: the structure and dates; the base, variable and leave encashment rate; the payroll
+# payable account; the opening balances for someone joining partway through a payroll period; the
+# flexible benefits; and the cost centres the salary is booked to.
+PAY_FIELDS = (
+	"salary_structure", "from_date", "base", "variable", "income_tax_slab", "payroll_payable_account",
+	"leave_encashment_amount_per_day", "taxable_earnings_till_date", "tax_deducted_till_date", "max_benefits",
+	"employee_benefits", "payroll_cost_centers",
+)
+# Payroll figures: sent only to a reader with a payroll role, like the base.
+PAY_FIGURES = (
+	"base", "variable", "leave_encashment_amount_per_day", "taxable_earnings_till_date", "tax_deducted_till_date",
+	"max_benefits", "annual_gross_earning", "ctc",
+)
+MAX_PAY_ROWS = 50
+
+
+def _children(doctype, parent, fields):
+	return [dict(r) for r in frappe.get_all(doctype, filters={"parent": parent, "parenttype": "Salary Structure Assignment"}, fields=fields, order_by="idx asc")]
+
+
+def _default_cost_center(emp):
+	# HRMS's own default (SalaryStructureAssignment.get_payroll_cost_center).
+	cc = frappe.db.get_value("Employee", emp.name, "payroll_cost_center")
+	if not cc and emp.department:
+		cc = frappe.db.get_value("Department", emp.department, "payroll_cost_center")
+	return cc or None
+
+
+def _pay_options(emp):
+	"""The choices the pay form offers, filtered as ERPNext's own form filters them."""
+	currency = frappe.get_cached_value("Company", emp.company, "default_currency")
+	structures = frappe.get_all("Salary Structure", filters={"docstatus": 1, "is_active": "Yes", "company": emp.company}, fields=["name", "currency"], order_by="name asc")
+	benefits = {}
+	for r in frappe.get_all("Employee Benefit Detail", filters={"parenttype": "Salary Structure", "parentfield": "employee_benefits", "parent": ["in", [s.name for s in structures] or [""]]}, fields=["parent", "salary_component", "amount"], order_by="idx asc"):
+		benefits.setdefault(r.parent, []).append({"salary_component": r.salary_component, "amount": flt(r.amount)})
+	try:
+		from hrms.payroll.doctype.salary_structure_assignment.salary_structure_assignment import get_tax_component
+	except ImportError:  # pragma: no cover -- HRMS older than the opening-balance rule
+		get_tax_component = lambda _s: None  # noqa: E731
+	return {
+		"salary_structures": [
+			{"name": s.name, "currency": s.currency, "taxed": bool(get_tax_component(s.name)), "employee_benefits": benefits.get(s.name, [])}
+			for s in structures
+		],
+		"income_tax_slabs": [
+			{"name": t.name, "currency": t.currency}
+			for t in frappe.get_all("Income Tax Slab", filters={"docstatus": 1, "disabled": 0, "company": emp.company}, fields=["name", "currency"], order_by="name asc")
+		],
+		"payable_accounts": frappe.get_all(
+			"Account",
+			filters={"company": emp.company, "root_type": "Liability", "is_group": 0, "disabled": 0, "account_currency": ["in", [currency]]},
+			pluck="name", order_by="name asc", limit=MAX_LIST,
+		),
+		"cost_centers": frappe.get_all("Cost Center", filters={"company": emp.company, "is_group": 0, "disabled": 0}, pluck="name", order_by="name asc", limit=MAX_LIST),
+		"benefit_components": frappe.get_all("Salary Component", filters={"is_flexible_benefit": 1, "disabled": 0}, pluck="name", order_by="name asc"),
+		"payroll_periods": [
+			{"name": p.name, "start_date": _s(p.start_date), "end_date": _s(p.end_date)}
+			for p in frappe.get_all("Payroll Period", filters={"company": emp.company}, fields=["name", "start_date", "end_date"], order_by="start_date desc")
+		],
+	}
+
+
 def _pay(emp, payroll):
 	today = getdate(nowdate())
 	rows = frappe.get_all(
 		"Salary Structure Assignment",
 		filters={"employee": emp.name, "docstatus": 1},
-		fields=["name", "salary_structure", "from_date", "base", "variable", "income_tax_slab", "currency"],
+		fields=["name", "salary_structure", "from_date", "income_tax_slab", "currency", "payroll_payable_account", *PAY_FIGURES],
 		order_by="from_date desc",
 	)
 	current = next((r for r in rows if getdate(r.from_date) <= today), None) or (rows[-1] if rows else None)
@@ -90,10 +157,19 @@ def _pay(emp, payroll):
 		structure = active[0] if len(active) == 1 else None
 
 	def shown(r):
-		out = {"name": r.name, "salary_structure": r.salary_structure, "from_date": _s(r.from_date), "income_tax_slab": r.income_tax_slab, "currency": r.currency}
-		out.update({"base": flt(r.base), "variable": flt(r.variable)} if payroll else {"base": None, "variable": None})
+		out = {
+			"name": r.name, "salary_structure": r.salary_structure, "from_date": _s(r.from_date), "income_tax_slab": r.income_tax_slab,
+			"currency": r.currency, "payroll_payable_account": r.payroll_payable_account,
+			"payroll_cost_centers": [{"cost_center": c["cost_center"], "percentage": flt(c["percentage"])} for c in _children("Employee Cost Center", r.name, ["cost_center", "percentage"])],
+		}
+		out.update({f: flt(r.get(f)) if payroll else None for f in PAY_FIGURES})
+		out["employee_benefits"] = (
+			[{"salary_component": b["salary_component"], "amount": flt(b["amount"])} for b in _children("Employee Benefit Detail", r.name, ["salary_component", "amount"])]
+			if payroll else None
+		)
 		return out
 
+	cc = _default_cost_center(emp)
 	return {
 		"current": shown(current) if current else None,
 		"assignments": len(rows),
@@ -102,7 +178,10 @@ def _pay(emp, payroll):
 			"base": flt(grade.default_base_pay) if payroll and grade and grade.default_base_pay else None,
 			"from_date": _s(emp.date_of_joining),
 			"from_grade": bool(grade and grade.default_salary_structure),
+			"payroll_payable_account": frappe.get_cached_value("Company", emp.company, "default_payroll_payable_account") or None,
+			"payroll_cost_centers": [{"cost_center": cc, "percentage": 100}] if cc else [],
 		},
+		"options": _pay_options(emp) if payroll else None,
 	}
 
 
@@ -310,13 +389,40 @@ def _need(values, *fields):
 		frappe.throw(_("Missing: {0}.").format(", ".join(missing)))
 
 
+def _rows(values, key, fields, number):
+	"""A child table sent as a list of {field: value}; None when it was not sent."""
+	rows = values.get(key)
+	if rows is None:
+		return None
+	if not isinstance(rows, list) or len(rows) > MAX_PAY_ROWS or not all(isinstance(r, dict) for r in rows):
+		frappe.throw(_("{0} is a list of rows.").format(key))
+	out = []
+	for i, r in enumerate(rows, 1):
+		extra = set(r) - set(fields)
+		if extra:
+			frappe.throw(_("Row {0} of {1}: unknown field {2}.").format(i, key, ", ".join(sorted(extra))))
+		if not r.get(fields[0]):
+			frappe.throw(_("Row {0} of {1}: {2} is missing.").format(i, key, fields[0]))
+		out.append({fields[0]: str(r[fields[0]]), number: flt(r.get(number))})
+	return out
+
+
 def _do_pay(emp, values):
 	if not _payroll():
 		frappe.throw(_("Pay is assigned by an HR Manager with a payroll role."), frappe.PermissionError)
+	unknown = set(values) - set(PAY_FIELDS)
+	if unknown:
+		frappe.throw(_("Unknown pay fields: {0}.").format(", ".join(sorted(unknown))))
 	_need(values, "salary_structure", "from_date")
 	structure = values["salary_structure"]
 	if not frappe.db.exists("Salary Structure", {"name": structure, "docstatus": 1}):
 		frappe.throw(_("{0} is not a submitted salary structure.").format(structure))
+	benefits = _rows(values, "employee_benefits", ("salary_component", "amount"), "amount")
+	if benefits is None:
+		# The Desk copies the structure's flexible benefits onto the assignment; so does this.
+		benefits = [{"salary_component": b.salary_component, "amount": flt(b.amount)} for b in frappe.get_doc("Salary Structure", structure).get("employee_benefits") or []]
+	centres = _rows(values, "payroll_cost_centers", ("cost_center", "percentage"), "percentage")
+	max_benefits = values.get("max_benefits")
 	doc = frappe.get_doc({
 		"doctype": "Salary Structure Assignment",
 		"employee": emp.name,
@@ -327,6 +433,15 @@ def _do_pay(emp, values):
 		"base": flt(values.get("base")),
 		"variable": flt(values.get("variable")),
 		"income_tax_slab": values.get("income_tax_slab") or None,
+		"payroll_payable_account": values.get("payroll_payable_account") or None,
+		"leave_encashment_amount_per_day": flt(values.get("leave_encashment_amount_per_day")),
+		"taxable_earnings_till_date": flt(values.get("taxable_earnings_till_date")),
+		"tax_deducted_till_date": flt(values.get("tax_deducted_till_date")),
+		# The Desk's rule: the maximum is the benefits' total unless one is given.
+		"max_benefits": flt(max_benefits) if max_benefits not in (None, "") else sum(b["amount"] for b in benefits),
+		"employee_benefits": benefits,
+		# Left out, HRMS books it all to the employee's (or their department's) payroll cost centre.
+		"payroll_cost_centers": centres or [],
 		"grade": emp.grade,
 	})
 	doc.insert()

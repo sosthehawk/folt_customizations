@@ -308,6 +308,36 @@ def onboarding():
 		o = ob.onboard(hire.name, "pay", json.dumps({"salary_structure": s["salary_structure"], "base": s["base"], "from_date": s["from_date"]}))
 		check("pay is assigned and submitted", o["pay"]["current"] and o["pay"]["current"]["base"] == 80000 and frappe.db.get_value("Salary Structure Assignment", o["pay"]["current"]["name"], "docstatus") == 1, o["pay"]["current"])
 		expect_throw("HRMS refuses a second assignment from the same date", lambda: ob.onboard(hire.name, "pay", json.dumps({"salary_structure": "FoLT Kenya Payroll", "base": 1, "from_date": "2026-11-01"})))
+		opts = o["pay"]["options"]
+		check("the pay form is offered every choice ERPNext's form offers",
+		      opts and any(x["name"] == "FoLT Kenya Payroll" for x in opts["salary_structures"]) and opts["payable_accounts"] and opts["cost_centers"]
+		      and "payroll_periods" in opts and "benefit_components" in opts and "income_tax_slabs" in opts, opts and {k: len(v) for k, v in opts.items()})
+		cur = o["pay"]["current"]
+		check("the payroll payable account defaults as the Desk's does", cur["payroll_payable_account"] == (s["payroll_payable_account"] or cur["payroll_payable_account"]) and bool(cur["payroll_payable_account"]), cur)
+		check("the assignment shows its whole record", all(k in cur for k in ("leave_encashment_amount_per_day", "taxable_earnings_till_date", "tax_deducted_till_date", "max_benefits", "employee_benefits", "payroll_cost_centers", "annual_gross_earning", "ctc")))
+		expect_throw("an unknown pay field is refused", lambda: ob.onboard(hire.name, "pay", json.dumps({"salary_structure": "FoLT Kenya Payroll", "from_date": "2026-12-01", "bonus": 1})))
+		expect_throw("a cost centre row needs its cost centre", lambda: ob.onboard(hire.name, "pay", json.dumps({"salary_structure": "FoLT Kenya Payroll", "from_date": "2026-12-01", "payroll_cost_centers": [{"percentage": 100}]})))
+		centres = opts["cost_centers"][:2]
+		split = [{"cost_center": centres[0], "percentage": 60}, {"cost_center": centres[-1], "percentage": 40}] if len(centres) == 2 else [{"cost_center": centres[0], "percentage": 100}]
+		expect_throw("HRMS refuses cost centres that do not add up to 100", lambda: ob.onboard(hire.name, "pay", json.dumps({"salary_structure": "FoLT Kenya Payroll", "from_date": "2026-12-01", "payroll_cost_centers": [{"cost_center": centres[0], "percentage": 50}]})))
+		o = ob.onboard(hire.name, "pay", json.dumps({
+			"salary_structure": "FoLT Kenya Payroll", "from_date": "2026-12-01", "base": 90000, "variable": 5000,
+			"payroll_payable_account": opts["payable_accounts"][0], "leave_encashment_amount_per_day": 3000,
+			"taxable_earnings_till_date": 80000, "tax_deducted_till_date": 12000, "payroll_cost_centers": split,
+		}))
+		cur = o["pay"]["current"]
+		check("every assignment field is saved and read back",
+		      cur["from_date"] == "2026-12-01" and cur["base"] == 90000 and cur["variable"] == 5000 and cur["leave_encashment_amount_per_day"] == 3000
+		      and cur["taxable_earnings_till_date"] == 80000 and cur["tax_deducted_till_date"] == 12000 and cur["payroll_payable_account"] == opts["payable_accounts"][0]
+		      and sorted((c["cost_center"], c["percentage"]) for c in cur["payroll_cost_centers"]) == sorted((c["cost_center"], c["percentage"]) for c in split), cur)
+		real_payroll = ob._payroll
+		ob._payroll = lambda: False  # every HR reader on this site holds a payroll role; prove the gate itself
+		try:
+			hidden = ob.employee_onboarding(hire.name)["pay"]
+		finally:
+			ob._payroll = real_payroll
+		check("a reader without a payroll role gets no figures, benefits or choices",
+		      hidden["options"] is None and hidden["current"]["employee_benefits"] is None and all(hidden["current"][f] is None for f in ob.PAY_FIGURES), hidden["current"])
 
 		o = ob.onboard(hire.name, "leave", json.dumps({"leave_policy": policy.name, "leave_period": period}))
 		annual = next((a["days"] for a in o["leave"]["allocations"] if a["leave_type"] == "Annual Leave"), None)
